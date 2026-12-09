@@ -12,15 +12,23 @@ pub enum Format {
     Html,
     Json,
     Text,
+    Markdown,
 }
 
 pub struct Cli {
     pub root: PathBuf,
     pub output: Option<PathBuf>,
     pub format: Format,
+    pub format_explicit: bool,
     pub no_open: bool,
     pub opts: ScanOptions,
     pub top_n: usize,
+    pub top_explicit: bool,
+    pub max_file_size_explicit: bool,
+    pub config: Option<PathBuf>,
+    pub diff: Option<PathBuf>,
+    pub fail_on: Vec<String>,
+    pub exclude_paths: Vec<String>,
 }
 
 const USAGE: &str = "\
@@ -33,8 +41,8 @@ ARGS:
     PATH                     Directory to scan (default: current directory)
 
 OPTIONS:
-    -o, --output <FILE>      Report file (default: codebase-stats.html / .json)
-        --format <FMT>       html (default), json, or text (stdout)
+    -o, --output <FILE>      Report file (default: codebase-stats.html / .json / .md)
+        --format <FMT>       html (default), json, text (stdout), or md (Markdown summary)
         --no-open            Do not open the HTML report in a browser
         --hidden             Include hidden files/directories
         --no-gitignore       Ignore .gitignore rules while walking
@@ -42,8 +50,12 @@ OPTIONS:
         --git-since <DATE>   Only count git history since DATE (git date format)
         --max-file-size <S>  Skip files larger than S (e.g. 5MB, 500KB, 1048576)
         --top <N>            Rows in top lists (default: 20)
-    -h, --help               Show this help
-    -V, --version            Show version
+        --config <FILE>      Config file (default: <PATH>/.codebase-stats.toml if present)
+        --diff <BASELINE>    Compare against a previous JSON report and show deltas
+        --fail-on <RULE>     Exit 1 when a rule triggers, e.g. cycles>0, markers>100,
+                             markers_increased (repeatable; see README)
+        --exclude <PATTERN>  Exclude a path pattern (repeatable; bare name matches any
+                             path component, a/b is a prefix, * is a wildcard)
 ";
 
 pub fn parse_size(s: &str) -> Result<u64, String> {
@@ -72,9 +84,16 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
         root: PathBuf::from("."),
         output: None,
         format: Format::Html,
+        format_explicit: false,
         no_open: false,
         opts: ScanOptions::default(),
         top_n: 20,
+        top_explicit: false,
+        max_file_size_explicit: false,
+        config: None,
+        diff: None,
+        fail_on: Vec::new(),
+        exclude_paths: Vec::new(),
     };
     let mut i = 0;
     let mut seen_root = false;
@@ -108,13 +127,15 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
             }
             "-o" | "--output" => cli.output = Some(PathBuf::from(next(&mut i, &inline_val)?)),
             "--format" => {
+                cli.format_explicit = true;
                 cli.format = match next(&mut i, &inline_val)?.to_ascii_lowercase().as_str() {
                     "html" => Format::Html,
                     "json" => Format::Json,
                     "text" | "txt" => Format::Text,
+                    "md" | "markdown" => Format::Markdown,
                     other => {
                         return Err(format!(
-                            "unknown format: {other} (expected html, json, text)"
+                            "unknown format: {other} (expected html, json, text, md)"
                         ))
                     }
                 }
@@ -124,12 +145,20 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
             "--no-gitignore" => cli.opts.respect_gitignore = false,
             "--no-git" => cli.opts.use_git = false,
             "--git-since" => cli.opts.git_since = Some(next(&mut i, &inline_val)?),
-            "--max-file-size" => cli.opts.max_file_size = parse_size(&next(&mut i, &inline_val)?)?,
+            "--max-file-size" => {
+                cli.max_file_size_explicit = true;
+                cli.opts.max_file_size = parse_size(&next(&mut i, &inline_val)?)?;
+            }
             "--top" => {
+                cli.top_explicit = true;
                 cli.top_n = next(&mut i, &inline_val)?
                     .parse()
                     .map_err(|_| "--top expects a number".to_string())?
             }
+            "--config" => cli.config = Some(PathBuf::from(next(&mut i, &inline_val)?)),
+            "--diff" => cli.diff = Some(PathBuf::from(next(&mut i, &inline_val)?)),
+            "--fail-on" => cli.fail_on.push(next(&mut i, &inline_val)?),
+            "--exclude" => cli.exclude_paths.push(next(&mut i, &inline_val)?),
             _ if flag.starts_with('-') => return Err(format!("unknown option: {flag}")),
             _ => {
                 if seen_root {
@@ -175,7 +204,7 @@ pub fn open_in_browser(path: &Path) -> Result<(), String> {
 
 pub fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let cli = match parse_args(&args) {
+    let mut cli = match parse_args(&args) {
         Ok(Some(c)) => c,
         Ok(None) => return ExitCode::SUCCESS,
         Err(e) => {
@@ -190,6 +219,35 @@ pub fn run() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
+    let cfg = match crate::config::load(cli.config.as_deref(), &root) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    apply_config(&mut cli, &cfg);
+    let baseline_path: Option<PathBuf> = cli.diff.clone().or_else(|| {
+        cfg.baseline.as_ref().map(|b| {
+            let p = PathBuf::from(b);
+            if p.is_absolute() {
+                p
+            } else if let Some(dir) = &cfg.dir {
+                dir.join(p)
+            } else {
+                p
+            }
+        })
+    });
+    let fail_rules =
+        match crate::analysis::diff::parse_fail_rules(&cli.fail_on, baseline_path.is_some()) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        };
+
     // Default output lives in the cwd so re-running on the repo itself
     // never feeds back into the scan (and is excluded explicitly anyway).
     let output_path: Option<PathBuf> = match cli.format {
@@ -203,10 +261,17 @@ pub fn run() -> ExitCode {
                 .clone()
                 .unwrap_or_else(|| PathBuf::from("codebase-stats.json")),
         ),
+        Format::Markdown => Some(
+            cli.output
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("codebase-stats.md")),
+        ),
         Format::Text => cli.output.clone(),
     };
 
     let mut opts = cli.opts.clone();
+    opts.exclude_paths = cli.exclude_paths.clone();
+    opts.exclude_languages = cfg.exclude_languages.clone();
     if let Some(p) = &output_path {
         let abs = std::env::current_dir()
             .map(|cwd| cwd.join(p))
@@ -216,10 +281,28 @@ pub fn run() -> ExitCode {
 
     let report = crate::collect::scan(&root, &opts);
 
+    let current_snap = crate::analysis::diff::snapshot(&report, cli.top_n);
+    let diff_report: Option<crate::analysis::diff::DiffReport> = match &baseline_path {
+        Some(p) => match crate::analysis::diff::load_baseline(p) {
+            Ok(base) => Some(crate::analysis::diff::diff(&base, &current_snap)),
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => None,
+    };
+    let triggered = crate::analysis::diff::evaluate_fail_rules(
+        &fail_rules,
+        &current_snap,
+        diff_report.as_ref(),
+    );
+
     let rendered = match cli.format {
-        Format::Html => report::render_html(&report, cli.top_n),
-        Format::Json => report::render_json(&report, cli.top_n),
-        Format::Text => report::render_text(&report),
+        Format::Html => report::render_html(&report, cli.top_n, diff_report.as_ref()),
+        Format::Json => report::render_json(&report, cli.top_n, diff_report.as_ref()),
+        Format::Text => report::render_text(&report, diff_report.as_ref()),
+        Format::Markdown => report::render_md(&report, cli.top_n, diff_report.as_ref()),
     };
 
     match &output_path {
@@ -248,7 +331,50 @@ pub fn run() -> ExitCode {
         }
         None => print!("{rendered}"),
     }
+    if !triggered.is_empty() {
+        for t in &triggered {
+            eprintln!("fail-on: {t}");
+        }
+        return ExitCode::FAILURE;
+    }
     ExitCode::SUCCESS
+}
+
+/// Config provides defaults; explicitly-set CLI flags win. Boolean
+/// CLI flags can only turn options on, so config booleans are OR-ed in.
+fn apply_config(cli: &mut Cli, cfg: &crate::config::Config) {
+    if !cli.format_explicit {
+        if let Some(f) = cfg.format {
+            cli.format = f;
+        }
+    }
+    if !cli.top_explicit {
+        if let Some(t) = cfg.top {
+            cli.top_n = t;
+        }
+    }
+    if !cli.max_file_size_explicit {
+        if let Some(m) = cfg.max_file_size {
+            cli.opts.max_file_size = m;
+        }
+    }
+    if cfg.hidden {
+        cli.opts.include_hidden = true;
+    }
+    if cfg.no_gitignore {
+        cli.opts.respect_gitignore = false;
+    }
+    if cfg.no_open {
+        cli.no_open = true;
+    }
+    if cfg.no_git {
+        cli.opts.use_git = false;
+    }
+    if cli.opts.git_since.is_none() {
+        cli.opts.git_since = cfg.git_since.clone();
+    }
+    cli.fail_on.extend(cfg.fail_on.iter().cloned());
+    cli.exclude_paths.extend(cfg.exclude_paths.iter().cloned());
 }
 
 impl Cli {
@@ -257,6 +383,7 @@ impl Cli {
             Format::Html => "HTML report written",
             Format::Json => "JSON report written",
             Format::Text => "Text report written",
+            Format::Markdown => "Markdown report written",
         }
     }
 }

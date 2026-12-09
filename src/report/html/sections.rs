@@ -14,10 +14,15 @@ pub struct Ctx<'a> {
     pub top_n: usize,
     pub langs: Vec<LangAgg>,
     pub hues: HashMap<String, u16>,
+    pub diff: Option<&'a crate::analysis::diff::DiffReport>,
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(report: &'a ScanReport, top_n: usize) -> Self {
+    pub fn new(
+        report: &'a ScanReport,
+        top_n: usize,
+        diff: Option<&'a crate::analysis::diff::DiffReport>,
+    ) -> Self {
         let langs = by_language(&report.files);
         let names: Vec<String> = langs.iter().map(|l| l.name.clone()).collect();
         let hues = charts::series_hues(&names);
@@ -26,6 +31,7 @@ impl<'a> Ctx<'a> {
             top_n,
             langs,
             hues,
+            diff,
         }
     }
     pub fn files(&self) -> &[FileStat] {
@@ -212,6 +218,42 @@ pub fn overview(ctx: &Ctx) -> String {
         "Newest files by modification time (UTC).",
         table(&["File", "Modified (UTC)"], &rows),
     ));
+    if let Some(d) = ctx.diff {
+        let signed = |v: i64| -> String {
+            if v >= 0 {
+                format!("+{}", num(v as u64))
+            } else {
+                format!("−{}", num(v.unsigned_abs()))
+            }
+        };
+        let row = |label: &str, m: crate::analysis::diff::MetricDelta| -> Vec<String> {
+            vec![
+                label.to_string(),
+                num(m.baseline as u64),
+                num(m.current as u64),
+                signed(m.delta()),
+            ]
+        };
+        let rows = vec![
+            row("Files", d.files),
+            row("Code lines", d.code),
+            row("Total lines", d.lines),
+            row("Markers (total)", d.markers_total),
+            row("Clone pairs", d.clones),
+            row("File cycles", d.file_cycles),
+            row("Package cycles", d.package_cycles),
+            row("Max file code lines", d.max_file_code),
+            row("Max function length", d.max_function_len),
+        ];
+        s.push_str(&card(
+            "Diff vs baseline",
+            &format!(
+                "Baseline: <span class=\"mono\">{}</span> — delta = current − baseline.",
+                esc(&d.baseline_root)
+            ),
+            table(&["Metric", "Baseline", "Current", "Delta"], &rows),
+        ));
+    }
     let _ = bytes;
     s
 }
@@ -255,6 +297,34 @@ pub fn languages(ctx: &Ctx) -> String {
             &rows,
         ),
     ));
+    if let Some(d) = ctx.diff {
+        let rows: Vec<Vec<String>> = d
+            .languages
+            .iter()
+            .map(|l| {
+                let delta = l.delta_code();
+                let text = if delta >= 0 {
+                    format!("+{}", num(delta as u64))
+                } else {
+                    format!("−{}", num(delta.unsigned_abs()))
+                };
+                vec![
+                    esc(&l.name),
+                    num(l.baseline_code as u64),
+                    num(l.current_code as u64),
+                    text,
+                ]
+            })
+            .collect();
+        s.push_str(&card(
+            "Code change by language vs baseline",
+            "Baseline code lines from the --diff JSON report; delta = current − baseline.",
+            table(
+                &["Language", "Baseline code", "Current code", "Delta"],
+                &rows,
+            ),
+        ));
+    }
     s
 }
 

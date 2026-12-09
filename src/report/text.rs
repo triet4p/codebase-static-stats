@@ -9,7 +9,10 @@ use crate::analysis::imports::build_graph;
 use crate::collect::ScanReport;
 use crate::format::{fmt_time, human_bytes, num, pct};
 
-pub fn render_text(report: &ScanReport) -> String {
+pub fn render_text(
+    report: &ScanReport,
+    diff: Option<&crate::analysis::diff::DiffReport>,
+) -> String {
     let files = &report.files;
     let (lines, code, blank, comment, bytes) = totals(files);
     let langs = by_language(files);
@@ -256,6 +259,55 @@ pub fn render_text(report: &ScanReport) -> String {
             }
             s.push('\n');
         }
+    }
+
+    if let Some(d) = diff {
+        s.push_str(&format!("Diff vs baseline ({})\n", d.baseline_root));
+        let line = |label: &str, m: crate::analysis::diff::MetricDelta| -> String {
+            format!(
+                "  {:<20} {:>10} -> {:>10} ({:+})\n",
+                label,
+                num(m.baseline as u64),
+                num(m.current as u64),
+                m.delta()
+            )
+        };
+        s.push_str(&line("Files", d.files));
+        s.push_str(&line("Code lines", d.code));
+        s.push_str(&line("Total lines", d.lines));
+        s.push_str(&line("Markers (total)", d.markers_total));
+        for (label, m) in ["TODO", "FIXME", "HACK", "XXX"]
+            .iter()
+            .zip(d.markers.iter())
+        {
+            s.push_str(&line(label, *m));
+        }
+        s.push_str(&line("Clone pairs", d.clones));
+        s.push_str(&line("File cycles", d.file_cycles));
+        s.push_str(&line("Package cycles", d.package_cycles));
+        s.push_str(&line("Max file code", d.max_file_code));
+        s.push_str(&line("Max function len", d.max_function_len));
+        let lang_deltas: Vec<_> = d.languages.iter().filter(|l| l.delta_code() != 0).collect();
+        if !lang_deltas.is_empty() {
+            s.push_str("  Language code deltas\n");
+            for l in lang_deltas.iter().take(10) {
+                s.push_str(&format!("    {} {:+}\n", l.name, l.delta_code()));
+            }
+        }
+        if !d.hotspots.is_empty() {
+            s.push_str("  Hotspot churn vs baseline\n");
+            for h in d.hotspots.iter().take(5) {
+                s.push_str(&format!(
+                    "    {} churn {} -> {} ({:+}){}\n",
+                    h.path,
+                    num(h.baseline as u64),
+                    num(h.current as u64),
+                    h.delta(),
+                    if h.is_new { " (new)" } else { "" }
+                ));
+            }
+        }
+        s.push('\n');
     }
 
     let mut largest: Vec<_> = files.iter().collect();

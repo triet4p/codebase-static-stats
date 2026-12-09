@@ -496,3 +496,175 @@ fn package_coupling_and_dep_crosscheck_are_reported() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn diff_and_fail_on_and_markdown_are_reported() {
+    let dir = fixture("diff");
+    let baseline = PathBuf::from(".tmp-test-diff-baseline.json");
+    let _ = std::fs::remove_file(&baseline);
+    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "json", "--no-open", "-o"])
+        .arg(&baseline)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "baseline run failed");
+
+    // Introduce an import cycle and an extra marker.
+    std::fs::write(
+        dir.join("src/graph_a.rs"),
+        "use crate::graph_b::B;\npub fn a() {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/graph_b.rs"),
+        "use crate::graph_a::A;\npub fn b() {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("app.py"),
+        "# py comment\nprint('hi')  # TODO py\n# TODO extra\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "text", "--diff"])
+        .arg(&baseline)
+        .args(["--fail-on", "cycles>0"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "fail-on must exit 1");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Diff vs baseline"), "text diff\n{text}");
+    assert!(text.contains("File cycles"), "text diff cycles\n{text}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("fail-on: cycles>0"),
+        "stderr fail-on\n{stderr}"
+    );
+
+    // A rule that does not trigger exits 0 and JSON carries the diff.
+    let json_path = dir.join("out.json");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "json", "--no-open", "--diff"])
+        .arg(&baseline)
+        .args(["--fail-on", "markers>999999", "-o"])
+        .arg(&json_path)
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "non-triggered fail-on must exit 0"
+    );
+    let json = std::fs::read_to_string(&json_path).unwrap();
+    assert!(json.contains("\"diff\": {"), "json diff\n{json}");
+    assert!(
+        json.contains("\"file\": {\"baseline\": 0, \"current\": 1, \"delta\": 1}"),
+        "json cycle delta\n{json}"
+    );
+
+    // Special rules require a baseline.
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--fail-on", "markers_increased"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "special rule without baseline must exit 2"
+    );
+
+    let md_path = dir.join("out.md");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "md", "--no-open", "--diff"])
+        .arg(&baseline)
+        .arg("-o")
+        .arg(&md_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "md run failed");
+    let md = std::fs::read_to_string(&md_path).unwrap();
+    assert!(md.contains("# Codebase stats"), "md title\n{md}");
+    assert!(md.contains("## Languages"), "md languages\n{md}");
+    assert!(md.contains("## Diff vs baseline"), "md diff\n{md}");
+
+    let html_path = dir.join("out.html");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--no-open", "--diff"])
+        .arg(&baseline)
+        .arg("-o")
+        .arg(&html_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "html run failed");
+    let html = std::fs::read_to_string(&html_path).unwrap();
+    assert!(html.contains("Diff vs baseline"), "html diff card");
+    assert!(
+        html.contains("Code change by language"),
+        "html diff languages card"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&baseline);
+}
+
+#[test]
+fn config_file_excludes_and_sets_defaults() {
+    let dir = fixture("config");
+    let baseline = PathBuf::from(".tmp-test-config-baseline.json");
+    let _ = std::fs::remove_file(&baseline);
+    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "json", "--no-open", "-o"])
+        .arg(&baseline)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "baseline run failed");
+
+    std::fs::create_dir_all(dir.join("vendor")).unwrap();
+    let big: String = (0..30)
+        .map(|i| format!("pub fn vendor_fn_{i}() -> i32 {{ {i} }}\n"))
+        .collect();
+    std::fs::write(dir.join("vendor/big.rs"), big).unwrap();
+    std::fs::write(
+        dir.join(".codebase-stats.toml"),
+        "exclude = [\"vendor\"]\nexclude_languages = [\"JSON\"]\nformat = \"text\"\n\n[diff]\nbaseline = \"../.tmp-test-config-baseline.json\"\n",
+    )
+    .unwrap();
+
+    // No flags: discovery + config defaults (format text, exclude, baseline).
+    let out = Command::new(bin).arg(&dir).output().unwrap();
+    assert!(out.status.success(), "config run failed");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("Diff vs baseline"),
+        "config baseline diff\n{text}"
+    );
+    assert!(
+        !text.contains("vendor/big.rs"),
+        "vendor must be excluded\n{text}"
+    );
+
+    // Explicit missing config is an error.
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--config", "no-such-config.toml"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "missing explicit config must exit 2"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&baseline);
+}

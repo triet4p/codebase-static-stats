@@ -64,8 +64,12 @@ fn icon(path: &str) -> String {
     format!("<svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"{path}\"/></svg>")
 }
 
-pub fn render(report: &ScanReport, top_n: usize) -> String {
-    let ctx = sections::Ctx::new(report, top_n);
+pub fn render(
+    report: &ScanReport,
+    top_n: usize,
+    diff: Option<&crate::analysis::diff::DiffReport>,
+) -> String {
+    let ctx = sections::Ctx::new(report, top_n, diff);
     let tabs: [(&str, &str, &str, String); 8] = [
         ("overview", "Overview", "M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z", sections::overview(&ctx)),
         ("languages", "Languages", "M6 5L2.5 8 6 11M10 5l3.5 3L10 11", sections::languages(&ctx)),

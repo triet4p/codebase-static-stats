@@ -9,7 +9,11 @@ use crate::analysis::imports::build_graph;
 use crate::collect::{ScanReport, MARKERS};
 use crate::format::json_escape as jesc;
 
-pub fn render_json(report: &ScanReport, top_n: usize) -> String {
+pub fn render_json(
+    report: &ScanReport,
+    top_n: usize,
+    diff: Option<&crate::analysis::diff::DiffReport>,
+) -> String {
     let files = &report.files;
     let (lines, code, blank, comment, bytes) = totals(files);
     let langs = by_language(files);
@@ -301,6 +305,77 @@ pub fn render_json(report: &ScanReport, top_n: usize) -> String {
     }
     s.push('\n');
 
+    match diff {
+        Some(d) => {
+            let metric = |m: crate::analysis::diff::MetricDelta| -> String {
+                format!(
+                    "{{\"baseline\": {}, \"current\": {}, \"delta\": {}}}",
+                    m.baseline,
+                    m.current,
+                    m.delta()
+                )
+            };
+            s.push_str(&format!(
+                "  \"diff\": {{\"baseline_root\": \"{}\", \"totals\": {{",
+                jesc(&d.baseline_root)
+            ));
+            s.push_str(&format!(
+                "\"files\": {}, \"lines\": {}, \"code\": {}, \"blank\": {}, \"comment\": {}, \"bytes\": {}, \"max_file_code\": {}, \"max_function_len\": {mini}}}",
+                metric(d.files),
+                metric(d.lines),
+                metric(d.code),
+                metric(d.blank),
+                metric(d.comment),
+                metric(d.bytes),
+                metric(d.max_file_code),
+                mini = metric(d.max_function_len)
+            ));
+            s.push_str(", \"markers\": {");
+            for (i, name) in ["todo", "fixme", "hack", "xxx"].iter().enumerate() {
+                if i > 0 {
+                    s.push_str(", ");
+                }
+                s.push_str(&format!("\"{name}\": {}", metric(d.markers[i])));
+            }
+            s.push_str(&format!(
+                "}}, \"markers_total\": {}, \"clones\": {}, \"cycles\": {{\"file\": {}, \"package\": {}}}, \"languages\": [",
+                metric(d.markers_total),
+                metric(d.clones),
+                metric(d.file_cycles),
+                metric(d.package_cycles)
+            ));
+            for (i, l) in d.languages.iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!(
+                    "{{\"name\": \"{}\", \"baseline_files\": {}, \"current_files\": {}, \"baseline_code\": {}, \"current_code\": {}, \"delta\": {}}}",
+                    jesc(&l.name),
+                    l.baseline_files,
+                    l.current_files,
+                    l.baseline_code,
+                    l.current_code,
+                    l.delta_code()
+                ));
+            }
+            s.push_str("], \"hotspots\": [");
+            for (i, h) in d.hotspots.iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!(
+                    "{{\"path\": \"{}\", \"baseline_churn\": {}, \"current_churn\": {}, \"delta\": {}, \"is_new\": {}}}",
+                    jesc(&h.path),
+                    h.baseline,
+                    h.current,
+                    h.delta(),
+                    h.is_new
+                ));
+            }
+            s.push_str("]},\n");
+        }
+        None => s.push_str("  \"diff\": null,\n"),
+    }
     s.push_str(&format!(
         "  \"skipped_binary\": {},\n  \"skipped_large\": {},\n  \"errors\": [{}]\n}}\n",
         report.skipped_binary,

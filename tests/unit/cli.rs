@@ -38,3 +38,30 @@ fn parses_git_flags() {
     assert!(!cli.opts.use_git);
     assert_eq!(cli.opts.git_since.as_deref(), Some("2024-01-01"));
 }
+
+#[test]
+fn parses_diff_fail_on_config_and_md() {
+    let args: Vec<String> = [
+        "repo",
+        "--format",
+        "md",
+        "--diff=base.json",
+        "--fail-on",
+        "cycles>0",
+        "--fail-on=markers_increased",
+        "--exclude",
+        "vendor",
+        "--config",
+        "cfg.toml",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let cli = parse_args(&args).unwrap().unwrap();
+    assert_eq!(cli.format, Format::Markdown);
+    assert!(cli.format_explicit);
+    assert_eq!(cli.diff, Some(PathBuf::from("base.json")));
+    assert_eq!(cli.config, Some(PathBuf::from("cfg.toml")));
+    assert_eq!(cli.fail_on, ["cycles>0", "markers_increased"]);
+    assert_eq!(cli.exclude_paths, ["vendor"]);
+}
