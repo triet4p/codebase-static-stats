@@ -27,3 +27,14 @@ fn rejects_unknown_format_and_options() {
     assert!(parse_args(&["--format".into(), "xml".into()]).is_err());
     assert!(parse_args(&["--wat".into()]).is_err());
 }
+
+#[test]
+fn parses_git_flags() {
+    let args: Vec<String> = ["repo", "--no-git", "--git-since=2024-01-01"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let cli = parse_args(&args).unwrap().unwrap();
+    assert!(!cli.opts.use_git);
+    assert_eq!(cli.opts.git_since.as_deref(), Some("2024-01-01"));
+}

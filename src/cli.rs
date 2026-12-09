@@ -38,6 +38,8 @@ OPTIONS:
         --no-open            Do not open the HTML report in a browser
         --hidden             Include hidden files/directories
         --no-gitignore       Ignore .gitignore rules while walking
+        --no-git             Skip git history (hotspots and contributors)
+        --git-since <DATE>   Only count git history since DATE (git date format)
         --max-file-size <S>  Skip files larger than S (e.g. 5MB, 500KB, 1048576)
         --top <N>            Rows in top lists (default: 20)
     -h, --help               Show this help
@@ -120,6 +122,8 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
             "--no-open" => cli.no_open = true,
             "--hidden" => cli.opts.include_hidden = true,
             "--no-gitignore" => cli.opts.respect_gitignore = false,
+            "--no-git" => cli.opts.use_git = false,
+            "--git-since" => cli.opts.git_since = Some(next(&mut i, &inline_val)?),
             "--max-file-size" => cli.opts.max_file_size = parse_size(&next(&mut i, &inline_val)?)?,
             "--top" => {
                 cli.top_n = next(&mut i, &inline_val)?

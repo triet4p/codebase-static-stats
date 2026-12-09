@@ -1,10 +1,11 @@
 //! Filesystem scan: walk a tree (respecting `.gitignore`), classify each
 //! text file and count lines / comments / markers and collect manifests.
 
+use crate::clone::shingles;
 use crate::lang::{detect, extension_of};
 use crate::lang_test::is_test_file;
 use crate::manifest::{parse_manifest, Dep};
-use crate::text::{analyze_text, FnSpan};
+use crate::text::{analyze_text, normalized_lines, FnSpan};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ pub struct FileStat {
     pub lf_lines: u32,
     pub tab_lines: u32,
     pub space_lines: u32,
+    pub clone_shingles: Vec<u64>,
+    pub clone_lines: u32,
 }
 
 impl FileStat {
@@ -59,6 +62,7 @@ pub struct ScanReport {
     pub skipped_large: u32,
     pub skipped_invalid_utf8: u32,
     pub dependencies: Vec<Dep>,
+    pub git: Option<crate::git::GitReport>,
     pub errors: Vec<String>,
 }
 
@@ -69,6 +73,8 @@ pub struct ScanOptions {
     pub max_file_size: u64,
     /// Absolute path of the report being written; never count it as input.
     pub exclude: Option<PathBuf>,
+    pub use_git: bool,
+    pub git_since: Option<String>,
 }
 
 impl Default for ScanOptions {
@@ -78,6 +84,8 @@ impl Default for ScanOptions {
             respect_gitignore: true,
             max_file_size: DEFAULT_MAX_FILE_SIZE,
             exclude: None,
+            use_git: true,
+            git_since: None,
         }
     }
 }
@@ -100,6 +108,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
         skipped_large: 0,
         skipped_invalid_utf8: 0,
         dependencies: Vec::new(),
+        git: None,
         errors: Vec::new(),
     };
 
@@ -175,6 +184,9 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
         let def = detect(path);
         let st = analyze_text(&content, def);
         let is_test = is_test_file(&rel_str);
+        let norm = normalized_lines(&content, def);
+        let clone_lines = norm.len() as u32;
+        let clone_shingles = shingles(&norm);
         report.dependencies.extend(parse_manifest(path, &content));
 
         report.files.push(FileStat {
@@ -199,7 +211,12 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
             lf_lines: st.lf_lines,
             tab_lines: st.tab_lines,
             space_lines: st.space_lines,
+            clone_shingles,
+            clone_lines,
         });
+    }
+    if opts.use_git {
+        report.git = crate::git::collect(root, opts.git_since.as_deref());
     }
     report.files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     report.dependencies.sort_by(|a, b| {

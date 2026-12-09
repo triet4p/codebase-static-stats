@@ -25,6 +25,8 @@ fn file(rel: &str, is_test: bool, code: u32) -> FileStat {
         lf_lines: 0,
         tab_lines: 0,
         space_lines: 0,
+        clone_shingles: Vec::new(),
+        clone_lines: 0,
     }
 }
 

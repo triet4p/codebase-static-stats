@@ -284,3 +284,42 @@ pub fn dependencies_by_ecosystem(
     v.sort_by_key(|(_, deps)| std::cmp::Reverse(deps.len()));
     v
 }
+
+#[derive(Debug, Clone)]
+pub struct Hotspot {
+    pub path: String,
+    pub churn: u64,
+    pub additions: u64,
+    pub deletions: u64,
+    pub commits: u32,
+    pub code: u32,
+    pub last_ts: u64,
+    /// churn * (code + 1): frequently changed AND large files rank first.
+    pub score: u64,
+}
+
+pub fn git_hotspots(files: &[FileStat], git: &crate::git::GitReport, n: usize) -> Vec<Hotspot> {
+    let mut v: Vec<Hotspot> = files
+        .iter()
+        .filter_map(|f| {
+            let g = git.files.get(&f.rel_path)?;
+            let churn = g.churn();
+            if churn == 0 {
+                return None;
+            }
+            Some(Hotspot {
+                path: f.rel_path.clone(),
+                churn,
+                additions: g.additions,
+                deletions: g.deletions,
+                commits: g.commits,
+                code: f.code,
+                last_ts: g.last_ts,
+                score: churn * (f.code as u64 + 1),
+            })
+        })
+        .collect();
+    v.sort_by_key(|h| std::cmp::Reverse(h.score));
+    v.truncate(n);
+    v
+}
