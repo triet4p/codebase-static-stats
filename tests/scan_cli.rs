@@ -233,3 +233,65 @@ fn git_history_is_collected_from_a_real_repo() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn import_cycle_is_reported_in_all_formats() {
+    let dir = fixture("imports");
+    std::fs::write(
+        dir.join("src/graph_a.rs"),
+        "use crate::graph_b::B;\npub fn a() {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/graph_b.rs"),
+        "use crate::graph_a::A;\nuse std::collections::HashMap;\npub fn b() {}\n",
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "text"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Imports & coupling"), "text imports\n{text}");
+    assert!(text.contains("Cycles: 1"), "text cycles\n{text}");
+    assert!(text.contains("graph_a.rs"), "text cycle files\n{text}");
+
+    let json_path = dir.join("out.json");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "json", "--no-open", "-o"])
+        .arg(&json_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let json = std::fs::read_to_string(&json_path).unwrap();
+    assert!(json.contains("\"imports\""), "json imports\n{json}");
+    assert!(
+        json.contains("\"cycles\": [[\"src/graph_a.rs\",\"src/graph_b.rs\"]]"),
+        "json cycle\n{json}"
+    );
+    assert!(
+        json.contains("\"spec\": \"std::collections::HashMap\""),
+        "json external spec\n{json}"
+    );
+
+    let html_path = dir.join("out.html");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--no-open", "-o"])
+        .arg(&html_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let html = std::fs::read_to_string(&html_path).unwrap();
+    assert!(html.contains("Import coupling"), "html coupling card");
+    assert!(
+        html.contains("dependency cycle(s) found"),
+        "html cycle warning"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
