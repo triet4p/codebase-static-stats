@@ -7,6 +7,8 @@ pub mod aggregate;
 pub mod cli;
 pub mod format;
 pub mod lang;
+pub mod lang_test;
+pub mod manifest;
 pub mod report;
 pub mod scan;
 pub mod text;
