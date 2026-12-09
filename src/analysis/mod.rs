@@ -8,3 +8,4 @@ pub mod git;
 pub mod imports;
 pub mod lines;
 pub mod manifest;
+pub mod packages;

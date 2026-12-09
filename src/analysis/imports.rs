@@ -463,6 +463,15 @@ pub struct ImportGraph {
     /// (from_file, spec) pairs that did not resolve to a scanned file.
     pub external: Vec<(String, String)>,
     pub cycles: Vec<Vec<String>>,
+    /// Internal edges with both ends in the same package.
+    pub intra_edges: usize,
+    /// Internal edges crossing a package boundary.
+    pub inter_edges: usize,
+    pub packages: Vec<crate::analysis::packages::PackageSummary>,
+    /// Aggregated (from_package, to_package, count) for every package
+    /// pair including the diagonal (intra-package), sorted by names.
+    pub package_matrix: Vec<(String, String, u32)>,
+    pub package_cycles: Vec<Vec<String>>,
 }
 
 impl ImportGraph {
@@ -474,6 +483,58 @@ impl ImportGraph {
     }
     pub fn has_imports(&self) -> bool {
         !self.internal.is_empty() || !self.external.is_empty()
+    }
+
+    /// inter / (intra + inter) over resolved internal edges.
+    pub fn inter_ratio(&self) -> f64 {
+        let denom = (self.intra_edges + self.inter_edges) as f64;
+        if denom == 0.0 {
+            0.0
+        } else {
+            self.inter_edges as f64 / denom
+        }
+    }
+
+    /// Strongest cross-package pairs (from != to), count descending.
+    pub fn package_pairs(&self, n: usize) -> Vec<(String, String, u32)> {
+        let mut v: Vec<(String, String, u32)> = self
+            .package_matrix
+            .iter()
+            .filter(|(a, b, _)| a != b)
+            .cloned()
+            .collect();
+        v.sort_by(|x, y| {
+            y.2.cmp(&x.2)
+                .then_with(|| x.0.cmp(&y.0))
+                .then_with(|| x.1.cmp(&y.1))
+        });
+        v.truncate(n);
+        v
+    }
+
+    /// Package pairs depending on each other in both directions:
+    /// (a, b, a->b count, b->a count) with a < b.
+    pub fn bidirectional_package_pairs(&self) -> Vec<(String, String, u32, u32)> {
+        let counts: HashMap<(&str, &str), u32> = self
+            .package_matrix
+            .iter()
+            .map(|(a, b, c)| ((a.as_str(), b.as_str()), *c))
+            .collect();
+        let mut v: Vec<(String, String, u32, u32)> = Vec::new();
+        for (a, b, ab) in &self.package_matrix {
+            if a < b {
+                if let Some(ba) = counts.get(&(b.as_str(), a.as_str())) {
+                    v.push((a.clone(), b.clone(), *ab, *ba));
+                }
+            }
+        }
+        v.sort_by(|x, y| {
+            y.2.min(y.3)
+                .cmp(&x.2.min(x.3))
+                .then_with(|| x.0.cmp(&y.0))
+                .then_with(|| x.1.cmp(&y.1))
+        });
+        v
     }
 
     fn counts(&self, key: fn(&ResolvedEdge) -> &str) -> Vec<(String, u32)> {
@@ -541,6 +602,13 @@ pub fn build_graph(files: &[FileStat]) -> ImportGraph {
         }
     }
     g.cycles = find_cycles(files, &g.internal);
+
+    let pg = crate::analysis::packages::compute(files, &g.internal);
+    g.intra_edges = pg.intra_edges;
+    g.inter_edges = pg.inter_edges;
+    g.packages = pg.packages;
+    g.package_matrix = pg.package_matrix;
+    g.package_cycles = pg.package_cycles;
     g
 }
 
@@ -548,12 +616,17 @@ pub fn build_graph(files: &[FileStat]) -> ImportGraph {
 /// plus self-loops. Each component is sorted; components are ordered
 /// by size descending then first element.
 fn find_cycles(files: &[FileStat], edges: &[ResolvedEdge]) -> Vec<Vec<String>> {
+    let nodes: Vec<String> = files.iter().map(|f| f.rel_path.clone()).collect();
+    find_cycles_in(&nodes, edges)
+}
+
+pub(crate) fn find_cycles_in(nodes: &[String], edges: &[ResolvedEdge]) -> Vec<Vec<String>> {
     let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut radj: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut self_loops: HashSet<&str> = HashSet::new();
-    for f in files {
-        adj.entry(f.rel_path.as_str()).or_default();
-        radj.entry(f.rel_path.as_str()).or_default();
+    for node in nodes {
+        adj.entry(node.as_str()).or_default();
+        radj.entry(node.as_str()).or_default();
     }
     let mut seen_pairs: HashSet<(&str, &str)> = HashSet::new();
     for e in edges {

@@ -16,3 +16,5 @@ mod languages;
 mod lines;
 #[path = "unit/analysis/manifest.rs"]
 mod manifest;
+#[path = "unit/analysis/packages.rs"]
+mod packages;
