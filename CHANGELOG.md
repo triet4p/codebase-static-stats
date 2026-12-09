@@ -2,6 +2,22 @@
 
 Mọi thay đổi đáng chú ý của project được ghi vào đây, theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-09
+
+### Added
+
+- Độ phức tạp ước lượng theo hàm (1 + token rẽ nhánh trên dòng code của span): trung bình/tối đa/số hàm > 10, histogram theo bucket, danh sách hàm phức tạp nhất. Kèm theo: tỷ lệ hàm có doc/comment ngay phía trên khai báo, và số hàm public/exported theo file.
+- Clone type-2: chuẩn hoá định danh/literal/số thành placeholder trước khi shingle, bắt copy-paste đã đổi tên biến; report chỉ liệt kê cặp type-2 chưa tìm thấy ở dạng chính xác (HTML Hygiene, text, `clones_type2` trong JSON, Markdown).
+- Test gaps: file production không có file test ghép cặp (theo tên module lõi + đường dẫn cha, hiểu layout mirror `tests/unit/...`; entrypoint được miễn) và file test không chứa dòng assert/expect nào.
+- Tuổi TODO/FIXME qua `git blame` (chỉ chạy blame cho file có marker): marker cũ nhất kèm tuổi theo ngày, tác giả và ngày chạm cuối.
+- Ownership/bus factor theo thư mục top-level từ commit của từng tác giả trên từng file: top author, tỷ trọng top và số tác giả cần để phủ 50% commits.
+- License headers: đếm file có copyright/license/SPDX ở các dòng đầu tiên.
+
+### Changed
+
+- `FnSpan` thêm `complexity`/`has_doc`/`is_public`; `FileStat` thêm `clone_shingles_type2`/`asserts`/`has_license`; `GitFile` thêm số commit theo tác giả.
+- Test-gaps nằm ở `languages.rs` (cạnh quy ước nhận diện test file); tab Functions & tests tách thành `html/functions.rs`; e2e quality signals tách thành `tests/scan_quality.rs` để giữ budget kích thước file.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

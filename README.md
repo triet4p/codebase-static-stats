@@ -35,6 +35,11 @@ cargo build --release
 - **Fail-on gates (0.6.0)**: `--fail-on <RULE>` (lặp lại được) — rule số dạng `<metric><op><số>` với metric `files|lines|code|blank|comment|bytes|markers|clones|cycles|package_cycles|max_file_code|max_function_len` và op `>|>=|<|<=|==|!=` (vd `cycles>0`, `markers>100`, `max_file_code>1000`), hoặc rule đặc biệt không tham số `markers_increased|code_increased|code_decreased|cycles_increased|clones_increased` (cần baseline). Rule kích hoạt → in `fail-on: ...` ra stderr và exit code 1 (report vẫn được ghi); rule/số sai hoặc rule đặc biệt thiếu baseline → exit 2.
 - **Markdown summary (0.6.0)**: `--format md` xuất bản tóm tắt Markdown (bảng totals/languages, tests/functions, hotspots, coupling, cross-check, diff khi có) để dán vào PR comment.
 - **Config file (0.6.0)**: `.codebase-stats.toml` ở thư mục được quét (hoặc `--config <FILE>`) với các khóa `exclude`, `exclude_languages`, `format`, `top`, `max_file_size`, `hidden`, `no_gitignore`, `no_open`, `no_git`, `git_since`, `fail_on`, và `baseline` trong mục `[diff]` (đường dẫn tương đối tính từ thư mục chứa config). CLI ghi đè config (flag boolean trên CLI chỉ bật thêm, không tắt được bằng config). Cũng có `--exclude <PATTERN>` lặp lại trên CLI: tên trần khớp mọi component đường dẫn, `a/b` là prefix, `*` là wildcard.
+- **Complexity/doc/public theo hàm (0.7.0)**: độ phức tạp ước lượng xấp xỉ cyclomatic = 1 + token rẽ nhánh (`if/for/while/case/catch`, `&&`, `||`, match arms, `?`) trên các dòng code trong span hàm (không bóc string — heuristic, xem histogram và danh sách hàm phức tạp nhất ở tab Functions), tỷ lệ hàm có comment/doc ngay phía trên, và số hàm public/exported theo file.
+- **Clone type-2 (0.7.0)**: ngoài clone chính xác, chuẩn hoá định danh/literal/số thành placeholder (`ID`/`STR`/`NUM`, giữ keyword) rồi mới shingle — bắt được copy-paste đã đổi tên biến. Chỉ liệt kê cặp type-2 chưa được tìm thấy ở dạng chính xác.
+- **Test gaps (0.7.0)**: file production chưa có file test ghép cặp theo tên module lõi + đường dẫn cha (bỏ segment `src`/`tests` đầu, hiểu layout mirror `tests/unit/...`; entrypoint `main`/`index`/`mod`/`lib` được miễn), và file test không chứa dòng `assert`/`expect(` nào.
+- **Tuổi TODO & ownership (0.7.0)**: `git blame` riêng cho các file có marker — marker cũ nhất kèm tuổi (ngày) và tác giả cuối chạm dòng; ownership/bus factor theo thư mục top-level từ số commit của từng tác giả trên từng file (bus factor 50% = số tác giả lớn nhất cần để phủ 50% commits).
+- **License headers (0.7.0)**: đếm file có copyright/license/SPDX trong các dòng không trống đầu tiên, ở tab Hygiene.
 - **HTML dạng tab (0.2.0)**: Overview / Languages / Structure / History / Functions & tests / Hygiene / Dependencies / Files trong một file, chuyển theme System/Light/Dark ngay trên trang.
 - Tôn trọng `.gitignore` (và `.git/info/exclude`, global gitignore), bỏ qua file binary (chứa NUL / không phải UTF-8) và file quá lớn. File report tự ghi không bao giờ được tính lại vào chính nó.
 
@@ -73,14 +78,13 @@ codebase-stats [PATH] [OPTIONS]
 
 ## Hướng tiếp theo
 
-Đã làm ở 0.6.0: `--diff`/baseline + `--fail-on`, Markdown summary, config file (các mục 0.5.0/0.4.0/0.3.0/0.2.0 cũng đã xong).
+Đã làm ở 0.7.0: complexity/doc/public theo hàm, clone type-2, test gaps, tuổi TODO qua blame + ownership/bus factor, license headers (các mục 0.6.0 trở xuống cũng đã xong).
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
 | Tính năng | Ý tưởng | Ghi chú |
 |---|---|---|
 | Quét secrets | Mẫu cho API key / private key hard-code | Chỉ là tín hiệu yếu, không thay thế secret scanner chuyên dụng |
-| Độ phức tạp ước lượng | Đếm từ khóa rẽ nhánh theo hàm | Cần parser để chính xác; bản heuristic phải gắn nhãn rõ |
 
 ## Giới hạn đã biết
 
