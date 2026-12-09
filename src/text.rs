@@ -273,3 +273,53 @@ pub fn find_functions(rows: &[&str], lang: LangDef) -> Vec<FnSpan> {
         })
         .collect()
 }
+
+/// Lines usable for clone comparison: blank and comment lines dropped
+/// (block-comment state tracked like `analyze_text`), remaining code
+/// whitespace-collapsed so reindented copies still match.
+pub fn normalized_lines(content: &str, lang: LangDef) -> Vec<String> {
+    let collapse = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = Vec::new();
+    let mut in_block = false;
+    for raw in content.lines() {
+        let t = raw.trim();
+        if t.is_empty() && !in_block {
+            continue;
+        }
+        if in_block {
+            match lang.block_comment.and_then(|(_, end)| t.rfind(end)) {
+                Some(pos) => {
+                    in_block = false;
+                    let suffix = t[pos + lang.block_comment.unwrap().1.len()..].trim();
+                    if !suffix.is_empty()
+                        && !lang.line_comments.iter().any(|c| suffix.starts_with(c))
+                    {
+                        out.push(collapse(suffix));
+                    }
+                }
+                None => continue,
+            }
+            continue;
+        }
+        if lang.line_comments.iter().any(|c| t.starts_with(c)) {
+            continue;
+        }
+        if let Some((start, end)) = lang.block_comment {
+            if let Some(pos) = t.find(start) {
+                if t[..pos].trim().is_empty() {
+                    if let Some(epos) = t[pos + start.len()..].find(end) {
+                        let suffix = t[pos + start.len() + epos + end.len()..].trim();
+                        if !suffix.is_empty() {
+                            out.push(collapse(suffix));
+                        }
+                    } else {
+                        in_block = true;
+                    }
+                    continue;
+                }
+            }
+        }
+        out.push(collapse(t));
+    }
+    out
+}
