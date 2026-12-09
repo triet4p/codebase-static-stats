@@ -2,6 +2,18 @@
 
 Mọi thay đổi đáng chú ý của project được ghi vào đây, theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-09
+
+### Added
+
+- Hoạt động git theo ngày (UTC): commits, dòng thêm/xoá, net, churn, số file chạm tới, số tác giả và dòng thêm trong file mới theo ngày, từ `git log --numstat` hiện có. Tab History trong HTML (thẻ KPI, biểu đồ additions/deletions 90 ngày hoạt động gần nhất, bảng 30 ngày), mục Daily activity trong text và trường `git.daily` trong JSON.
+- Coupling theo package: mỗi file thuộc package theo thư mục manifest gần nhất (`Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`) hoặc thư mục top-level; cạnh import nội bộ tách intra-package/inter-package kèm inter-ratio, bảng Ca/Ce/instability từng package, cặp package mạnh nhất, cặp hai chiều, ma trận package và vòng phụ thuộc ở mức package.
+- Đối chiếu dependency khai báo vs đã import cho cargo/npm/pip/go: dependency khai báo không có import khớp báo unused, import ngoài chưa khai báo báo missing; import của chính các package trong cây được bỏ qua. Hiển thị ở tab Dependencies, mục text Dependencies và `dependency_crosscheck` trong JSON.
+
+### Changed
+
+- Module package coupling tách riêng thành `analysis/packages.rs`; tab History (`history.rs`) và Dependencies (`dependencies.rs`) tách khỏi `sections.rs` để giữ ngân sách kích thước file.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

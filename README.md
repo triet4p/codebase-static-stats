@@ -28,7 +28,10 @@ cargo build --release
 - **Git history (0.3.0)**: qua `git log --numstat` — commits, contributors, hoạt động 30/90 ngày, churn theo file và hotspots (churn × kích thước); tắt bằng `--no-git`, giới hạn bằng `--git-since <DATE>`.
 - **Clone blocks (0.3.0)**: cặp file trùng khối theo shingle 5 dòng đã chuẩn hoá (bỏ blank/comment, gộp khoảng trắng), báo cáo số block chung và containment.
 - **Imports & coupling (0.4.0)**: trích xuất cạnh import cho Rust, Python, JavaScript, TypeScript, Go, Java, C#, C, C++ (xem bảng hỗ trợ bên dưới), resolve về file nội bộ; báo cáo fan-in/fan-out từng file, cặp coupled mạnh nhất, external phổ biến và vòng phụ thuộc (cycles).
-- **HTML dạng tab (0.2.0)**: Overview / Languages / Structure / Functions & tests / Hygiene / Dependencies / Files trong một file, chuyển theme System/Light/Dark ngay trên trang.
+- **Hoạt động theo ngày (0.5.0)**: từ `git log --numstat` gom theo ngày UTC — commits, dòng thêm/xoá, net, churn, file chạm tới, tác giả, và dòng thêm trong file mới (commit đầu chạm file); xem tab History (biểu đồ + bảng) hoặc `git.daily` trong JSON.
+- **Coupling theo package (0.5.0)**: package = thư mục manifest gần nhất (`Cargo.toml`/`package.json`/`go.mod`/`pyproject.toml`), không có thì thư mục top-level; cạnh nội bộ tách intra-package vs inter-package, kèm Ca/Ce/instability từng package, cặp package mạnh nhất, hai chiều và cycles ở mức package.
+- **Đối chiếu khai báo vs import (0.5.0)**: với cargo/npm/pip/go, dependency đã khai báo mà không import nào khớp được báo là unused, import ngoài chưa khai báo báo là missing (heuristic — macro/build script/types/CLI/qualified path vẫn có thể dùng dep mà không có `use` trực tiếp; import của chính package trong cây được bỏ qua).
+- **HTML dạng tab (0.2.0)**: Overview / Languages / Structure / History / Functions & tests / Hygiene / Dependencies / Files trong một file, chuyển theme System/Light/Dark ngay trên trang.
 - Tôn trọng `.gitignore` (và `.git/info/exclude`, global gitignore), bỏ qua file binary (chứa NUL / không phải UTF-8) và file quá lớn. File report tự ghi không bao giờ được tính lại vào chính nó.
 
 ### Ngôn ngữ hỗ trợ trích xuất import (0.4.0)
@@ -62,7 +65,7 @@ codebase-stats [PATH] [OPTIONS]
 
 ## Hướng tiếp theo
 
-Đã làm ở 0.4.0: import/coupling graph với bảng ngôn ngữ hỗ trợ ở trên (các mục 0.3.0/0.2.0 cũng đã xong).
+Đã làm ở 0.5.0: hoạt động git theo ngày (tab History), coupling theo package và đối chiếu declared-vs-imported (các mục 0.4.0/0.3.0/0.2.0 cũng đã xong).
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
@@ -88,4 +91,4 @@ cargo test --workspace   # unit (tests/unit/ mirror src/) + e2e CLI trên fixtur
 python <tester-skill-dir>/check_repo.py all --root .
 ```
 
-Cấu trúc thư mục, quy tắc code/test/git và lệnh kiểm tra chuẩn: xem `AGENTS.md`. Tóm tắt: `src/lib.rs` + `src/main.rs` mỏng; `cli.rs` (args/browser), `scan.rs` (duyệt cây), `text.rs` (đếm dòng/hàm/EOL), `aggregate.rs` (tổng hợp), `manifest.rs` (dependencies), `lang.rs` + `lang_test.rs` (ngôn ngữ/test-file), `report/` (`text.rs`, `json.rs`, `html/` gồm `theme.css`, `charts.rs`, `sections.rs`).
+Cấu trúc thư mục, quy tắc code/test/git và lệnh kiểm tra chuẩn: xem `AGENTS.md`. Tóm tắt: `src/lib.rs` + `src/main.rs` mỏng; `collect.rs` thu thập nguồn, `analysis/` phân tích theo năng lực (lines, manifest, imports, packages, git, clones, aggregate), `report/` xuất text/JSON/HTML.
