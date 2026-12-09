@@ -1,9 +1,9 @@
 //! Plain-text report for stdout.
 
 use crate::analysis::aggregate::{
-    by_language, dependencies_by_ecosystem, dependency_crosscheck, duplicates, eol_stats,
-    function_stats, git_hotspots, license_stats, longest_functions, most_complex_functions,
-    test_ratio, totals,
+    bom_files, by_language, case_collisions, dependencies_by_ecosystem, dependency_crosscheck,
+    duplicates, eol_stats, function_stats, generated_files, git_hotspots, license_stats,
+    longest_functions, minified_files, most_complex_functions, test_ratio, totals,
 };
 use crate::analysis::clones::{clone_pairs, clone_pairs_type2};
 use crate::analysis::imports::build_graph;
@@ -139,6 +139,55 @@ pub fn render_text(
         num(lic.with_header as u64),
         num(lic.total as u64)
     ));
+    {
+        let gen = generated_files(files);
+        if !gen.is_empty() {
+            s.push_str(&format!(
+                "Generated files ({}): {}\n",
+                num(gen.len() as u64),
+                gen.iter().take(10).cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        let min = minified_files(files);
+        if !min.is_empty() {
+            s.push_str(&format!(
+                "Minified-looking files ({}): {}\n",
+                num(min.len() as u64),
+                min.iter().take(10).cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        let bom = bom_files(files);
+        if !bom.is_empty() {
+            s.push_str(&format!(
+                "Files with UTF-8 BOM ({}): {}\n",
+                num(bom.len() as u64),
+                bom.iter().take(10).cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        if !report.empty_dirs.is_empty() {
+            s.push_str(&format!(
+                "Empty directories ({}): {}\n",
+                num(report.empty_dirs.len() as u64),
+                report
+                    .empty_dirs
+                    .iter()
+                    .take(10)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        let coll = case_collisions(files);
+        if !coll.is_empty() {
+            s.push_str(&format!(
+                "Case-collision paths ({}):\n",
+                num(coll.len() as u64)
+            ));
+            for (key, paths) in coll.iter().take(5) {
+                s.push_str(&format!("    {key}: {}\n", paths.join(" | ")));
+            }
+        }
+    }
     if !report.dependencies.is_empty() {
         s.push_str(&format!(
             "Dependencies ({})\n",

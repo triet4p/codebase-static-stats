@@ -1,9 +1,9 @@
 //! JSON report (hand-escaped, no serde dependency).
 
 use crate::analysis::aggregate::{
-    by_language, complexity_buckets, dependency_crosscheck, eol_stats, function_stats,
-    git_hotspots, license_stats, longest_functions, most_complex_functions, test_ratio,
-    top_public_files, totals,
+    bom_files, by_language, case_collisions, complexity_buckets, dependency_crosscheck, eol_stats,
+    function_stats, generated_files, git_hotspots, license_stats, longest_functions,
+    minified_files, most_complex_functions, test_ratio, top_public_files, totals,
 };
 use crate::analysis::clones::{clone_pairs, clone_pairs_type2};
 use crate::analysis::imports::build_graph;
@@ -141,6 +141,33 @@ pub fn render_json(
         eol.crlf_files, eol.lf_files, eol.mixed_files, eol.tab_files, eol.space_files,
         report.skipped_invalid_utf8, lic.with_header, lic.total
     ));
+    {
+        let list_field = |name: &str, items: &[String]| -> String {
+            let inner: Vec<String> = items
+                .iter()
+                .take(top_n)
+                .map(|p| format!("\"{}\"", jesc(p)))
+                .collect();
+            format!("  \"{}\": [{}],\n", name, inner.join(","))
+        };
+        s.push_str(&list_field("generated_files", &generated_files(files)));
+        s.push_str(&list_field("minified_files", &minified_files(files)));
+        s.push_str(&list_field("bom_files", &bom_files(files)));
+        s.push_str(&list_field("empty_dirs", &report.empty_dirs));
+        s.push_str("  \"case_collisions\": [");
+        for (i, (key, paths)) in case_collisions(files).iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            let joined: Vec<String> = paths.iter().map(|p| format!("\"{}\"", jesc(p))).collect();
+            s.push_str(&format!(
+                "{{\"path\": \"{}\", \"paths\": [{}]}}",
+                jesc(key),
+                joined.join(",")
+            ));
+        }
+        s.push_str("],\n");
+    }
     s.push_str("  \"dependencies\": [");
     for (i, d) in report.dependencies.iter().enumerate() {
         if i > 0 {

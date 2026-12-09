@@ -13,6 +13,8 @@ pub enum Format {
     Json,
     Text,
     Markdown,
+    Csv,
+    Sarif,
 }
 
 pub struct Cli {
@@ -41,8 +43,8 @@ ARGS:
     PATH                     Directory to scan (default: current directory)
 
 OPTIONS:
-    -o, --output <FILE>      Report file (default: codebase-stats.html / .json / .md)
-        --format <FMT>       html (default), json, text (stdout), or md (Markdown summary)
+    -o, --output <FILE>      Report file (default: codebase-stats.html / .json / .md / .csv / .sarif)
+        --format <FMT>       html (default), json, text (stdout), md, csv, or sarif
         --no-open            Do not open the HTML report in a browser
         --hidden             Include hidden files/directories
         --no-gitignore       Ignore .gitignore rules while walking
@@ -133,9 +135,11 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
                     "json" => Format::Json,
                     "text" | "txt" => Format::Text,
                     "md" | "markdown" => Format::Markdown,
+                    "csv" => Format::Csv,
+                    "sarif" => Format::Sarif,
                     other => {
                         return Err(format!(
-                            "unknown format: {other} (expected html, json, text, md)"
+                            "unknown format: {other} (expected html, json, text, md, csv, sarif)"
                         ))
                     }
                 }
@@ -266,6 +270,16 @@ pub fn run() -> ExitCode {
                 .clone()
                 .unwrap_or_else(|| PathBuf::from("codebase-stats.md")),
         ),
+        Format::Csv => Some(
+            cli.output
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("codebase-stats.csv")),
+        ),
+        Format::Sarif => Some(
+            cli.output
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("codebase-stats.sarif")),
+        ),
         Format::Text => cli.output.clone(),
     };
 
@@ -303,6 +317,8 @@ pub fn run() -> ExitCode {
         Format::Json => report::render_json(&report, cli.top_n, diff_report.as_ref()),
         Format::Text => report::render_text(&report, diff_report.as_ref()),
         Format::Markdown => report::render_md(&report, cli.top_n, diff_report.as_ref()),
+        Format::Csv => report::render_csv(&report),
+        Format::Sarif => report::render_sarif(&report, cli.top_n),
     };
 
     match &output_path {
@@ -384,6 +400,8 @@ impl Cli {
             Format::Json => "JSON report written",
             Format::Text => "Text report written",
             Format::Markdown => "Markdown report written",
+            Format::Csv => "CSV report written",
+            Format::Sarif => "SARIF report written",
         }
     }
 }

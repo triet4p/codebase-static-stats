@@ -2,8 +2,9 @@
 //! numbers as the text report, in Markdown tables.
 
 use crate::analysis::aggregate::{
-    by_language, dependency_crosscheck, duplicates, eol_stats, function_stats, git_hotspots,
-    license_stats, longest_functions, most_complex_functions, test_ratio, totals,
+    bom_files, by_language, case_collisions, dependency_crosscheck, duplicates, eol_stats,
+    function_stats, generated_files, git_hotspots, license_stats, longest_functions,
+    minified_files, most_complex_functions, test_ratio, totals,
 };
 use crate::analysis::clones::{clone_pairs, clone_pairs_type2};
 use crate::analysis::imports::build_graph;
@@ -159,6 +160,69 @@ pub fn render_md(
             num(lic.with_header as u64),
             num(lic.total as u64)
         ));
+    }
+    {
+        let gen = generated_files(files);
+        if !gen.is_empty() {
+            s.push_str(&format!(
+                "- Generated files ({}): {}\n",
+                num(gen.len() as u64),
+                gen.iter()
+                    .take(5)
+                    .map(|p| format!("`{}`", md_cell(p)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        let min = minified_files(files);
+        if !min.is_empty() {
+            s.push_str(&format!(
+                "- Minified-looking files ({}): {}\n",
+                num(min.len() as u64),
+                min.iter()
+                    .take(5)
+                    .map(|p| format!("`{}`", md_cell(p)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        let bom = bom_files(files);
+        if !bom.is_empty() {
+            s.push_str(&format!(
+                "- Files with UTF-8 BOM ({}): {}\n",
+                num(bom.len() as u64),
+                bom.iter()
+                    .take(5)
+                    .map(|p| format!("`{}`", md_cell(p)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !report.empty_dirs.is_empty() {
+            s.push_str(&format!(
+                "- Empty directories ({}): {}\n",
+                num(report.empty_dirs.len() as u64),
+                report
+                    .empty_dirs
+                    .iter()
+                    .take(5)
+                    .map(|p| format!("`{}`", md_cell(p)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        let coll = case_collisions(files);
+        if !coll.is_empty() {
+            s.push_str(&format!(
+                "- Case-collision paths ({}): {}\n",
+                num(coll.len() as u64),
+                coll.iter()
+                    .take(5)
+                    .map(|(k, _)| format!("`{}`", md_cell(k)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
     }
     let dup_groups = duplicates(files);
     s.push_str(&format!(

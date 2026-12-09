@@ -1,8 +1,10 @@
 //! Report renderers, one module per output format.
 
+pub mod csv;
 pub mod html;
 pub mod json;
 pub mod md;
+pub mod sarif;
 pub mod text;
 
 use crate::collect::ScanReport;
@@ -36,4 +38,12 @@ pub fn render_md(
     diff: Option<&crate::analysis::diff::DiffReport>,
 ) -> String {
     md::render_md(report, top_n, diff)
+}
+
+pub fn render_csv(report: &ScanReport) -> String {
+    csv::render_csv(report)
+}
+
+pub fn render_sarif(report: &ScanReport, top_n: usize) -> String {
+    sarif::render_sarif(report, top_n)
 }
