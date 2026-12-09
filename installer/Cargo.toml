@@ -1,0 +1,15 @@
+[package]
+name = "code-stats-setup"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.87"
+description = "Installer for code-stats: installs the embedded binary and adds its directory to the user PATH"
+license = "MIT"
+
+# Detached from the root workspace on purpose: building this crate
+# requires payload/code-stats.exe (built from the root crate first),
+# and the root build/tests must never depend on that file.
+[workspace]
+
+[profile.release]
+lto = true

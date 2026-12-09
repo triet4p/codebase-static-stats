@@ -1,5 +1,10 @@
 /target
 /.tmp/
 /.tmp-test-*/
-/codebase-stats.html
-/codebase-stats.json
+/code-stats.html
+/code-stats.json
+/code-stats.md
+/code-stats.csv
+/code-stats.sarif
+/installer/target/
+/installer/payload/*.exe
