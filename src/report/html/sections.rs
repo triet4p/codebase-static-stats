@@ -371,7 +371,13 @@ pub fn structure(ctx: &Ctx) -> String {
             .join("");
         card(title, "Number of files per bucket.", inner)
     };
-    let mut s = String::from("<h2 class=\"dws-section-title\">Structure</h2><p class=\"panel-desc\">Where the code lives and how files are sized.</p><div class=\"grid-2\">");
+    let mut s = String::from("<h2 class=\"dws-section-title\">Structure</h2><p class=\"panel-desc\">Where the code lives and how files are sized.</p>");
+    s.push_str(&card(
+        "Size treemap",
+        "Largest 240 files by bytes, grouped by top-level directory and coloured by language hue. Hover a rectangle for path and size.",
+        charts::treemap_svg(files),
+    ));
+    s.push_str("<div class=\"grid-2\">");
     s.push_str(&card(
         "By directory",
         "Top-level directory of each file; (root) means the scanned root itself.",
@@ -653,6 +659,7 @@ pub fn hygiene(ctx: &Ctx) -> String {
             }
         ),
     ));
+    s.push_str(&crate::report::html::hygiene::hygiene_extended_card(ctx));
     s
 }
 

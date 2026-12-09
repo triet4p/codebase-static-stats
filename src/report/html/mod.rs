@@ -8,6 +8,7 @@ pub mod coupling;
 pub mod dependencies;
 pub mod functions;
 pub mod history;
+pub mod hygiene;
 pub mod sections;
 mod theme;
 
@@ -57,6 +58,38 @@ const JS: &str = r##"
   });
   var fromHash = (location.hash || "").replace("#", "");
   var initial = tabs.filter(function (t) { return t.id === "tab-" + fromHash; })[0];
+  // Table filter: hide rows not matching the query (all panels).
+  var filterInput = document.getElementById("table-filter");
+  if (filterInput) {
+    filterInput.addEventListener("input", function () {
+      var q = filterInput.value.toLowerCase();
+      document.querySelectorAll(".dws-table tbody tr").forEach(function (tr) {
+        tr.style.display = !q || tr.textContent.toLowerCase().indexOf(q) !== -1 ? "" : "none";
+      });
+    });
+  }
+  // Sortable headers: click a th to sort its table body by that column.
+  document.querySelectorAll(".dws-table th").forEach(function (th) {
+    th.style.cursor = "pointer";
+    th.title = "Click to sort";
+    th.addEventListener("click", function () {
+      var table = th.closest("table");
+      var tbody = table.querySelector("tbody");
+      var idx = Array.prototype.indexOf.call(th.parentNode.children, th);
+      var dir = th.getAttribute("data-sort-dir") === "asc" ? "desc" : "asc";
+      th.setAttribute("data-sort-dir", dir);
+      var rows = Array.prototype.slice.call(tbody.rows);
+      rows.sort(function (a, b) {
+        var av = a.cells[idx] ? a.cells[idx].textContent.trim() : "";
+        var bv = b.cells[idx] ? b.cells[idx].textContent.trim() : "";
+        var an = parseFloat(av.replace(/,/g, ""));
+        var bn = parseFloat(bv.replace(/,/g, ""));
+        var cmp = !isNaN(an) && !isNaN(bn) ? an - bn : (av < bv ? -1 : av > bv ? 1 : 0);
+        return dir === "asc" ? cmp : -cmp;
+      });
+      rows.forEach(function (r) { tbody.appendChild(r); });
+    });
+  });
   if (initial) { activate(initial.id, false); }
 })();
 "##;
@@ -125,6 +158,7 @@ pub fn render(
 
     // Main panels.
     h.push_str("<main class=\"dws-main\" id=\"main\" tabindex=\"-1\">");
+    h.push_str("<div style=\"margin-bottom:12px\"><label class=\"dws-meta\" for=\"table-filter\">Filter tables </label><input id=\"table-filter\" type=\"search\" placeholder=\"Type to filter rows in all tables; click a column header to sort\" style=\"width:min(460px,100%)\"></div>");
     for (idx, (id, label, _, content)) in tabs.iter().enumerate() {
         h.push_str(&format!(
             "<section role=\"tabpanel\" id=\"panel-{id}\" aria-labelledby=\"tab-{id}\"{}>",

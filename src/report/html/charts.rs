@@ -88,6 +88,152 @@ pub fn bar_row(label: &str, value_text: &str, frac_of_max: f64, hue: u16) -> Str
     )
 }
 
+#[derive(Clone, Copy)]
+struct TRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+fn treemap_layout(
+    items: &[(String, u64, u16)],
+    rect: TRect,
+    out: &mut Vec<(TRect, String, u64, u16)>,
+) {
+    if items.is_empty() || rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    if items.len() == 1 {
+        out.push((rect, items[0].0.clone(), items[0].1, items[0].2));
+        return;
+    }
+    let total: u64 = items.iter().map(|i| i.1).sum();
+    if total == 0 {
+        return;
+    }
+    let mut acc = 0u64;
+    let mut split = items.len() - 1;
+    for (i, item) in items.iter().enumerate() {
+        acc += item.1;
+        if acc * 2 >= total && i + 1 < items.len() {
+            split = i + 1;
+            break;
+        }
+    }
+    let left_total: u64 = items[..split].iter().map(|i| i.1).sum();
+    let frac = left_total as f64 / total as f64;
+    if rect.w >= rect.h {
+        let lw = rect.w * frac;
+        treemap_layout(&items[..split], TRect { w: lw, ..rect }, out);
+        treemap_layout(
+            &items[split..],
+            TRect {
+                x: rect.x + lw,
+                w: rect.w - lw,
+                ..rect
+            },
+            out,
+        );
+    } else {
+        let th = rect.h * frac;
+        treemap_layout(&items[..split], TRect { h: th, ..rect }, out);
+        treemap_layout(
+            &items[split..],
+            TRect {
+                y: rect.y + th,
+                h: rect.h - th,
+                ..rect
+            },
+            out,
+        );
+    }
+}
+
+/// Slice-and-dice treemap of file sizes (bytes), grouped by top-level
+/// directory and coloured by language hue. Labels only on roomy
+/// rectangles; every rectangle carries a `<title>` tooltip.
+pub fn treemap_svg(files: &[crate::collect::FileStat]) -> String {
+    if files.is_empty() {
+        return String::from("<p class=\"dws-muted\">No data.</p>");
+    }
+    let mut sorted: Vec<&crate::collect::FileStat> = files.iter().collect();
+    sorted.sort_by_key(|f| std::cmp::Reverse(f.bytes));
+    sorted.truncate(240);
+    let mut groups: std::collections::BTreeMap<String, Vec<(String, u64, u16)>> =
+        std::collections::BTreeMap::new();
+    for f in &sorted {
+        groups.entry(f.top_dir.clone()).or_default().push((
+            f.rel_path.clone(),
+            f.bytes,
+            crate::languages::hue_for(&f.lang),
+        ));
+    }
+    let group_items: Vec<(String, u64, u16)> = groups
+        .iter()
+        .map(|(dir, items)| {
+            (
+                dir.clone(),
+                items.iter().map(|i| i.1).sum(),
+                crate::languages::hue_for(dir),
+            )
+        })
+        .collect();
+    let canvas = TRect {
+        x: 0.0,
+        y: 0.0,
+        w: 720.0,
+        h: 280.0,
+    };
+    let mut group_rects: Vec<(TRect, String, u64, u16)> = Vec::new();
+    treemap_layout(&group_items, canvas, &mut group_rects);
+    let mut s = String::from(
+        "<svg viewBox=\"0 0 720 280\" width=\"720\" height=\"280\" style=\"max-width:100%;height:auto\" role=\"img\" aria-label=\"File size treemap\">",
+    );
+    for (grect, dir, _gsize, _ghue) in &group_rects {
+        let items = &groups[dir];
+        let mut file_rects: Vec<(TRect, String, u64, u16)> = Vec::new();
+        treemap_layout(items, *grect, &mut file_rects);
+        for (r, path, bytes, hue) in &file_rects {
+            s.push_str(&format!(
+                "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" fill-opacity=\"0.75\" stroke=\"var(--dws-surface)\" stroke-width=\"1\"><title>{} — {} bytes</title></rect>",
+                r.x,
+                r.y,
+                r.w.max(0.0),
+                r.h.max(0.0),
+                hsl(*hue),
+                esc(path),
+                bytes
+            ));
+            if r.w > 84.0 && r.h > 26.0 {
+                let short: String = path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(path)
+                    .chars()
+                    .take(18)
+                    .collect();
+                s.push_str(&format!(
+                    "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"10\" fill=\"var(--dws-text)\">{}</text>",
+                    r.x + 4.0,
+                    r.y + 14.0,
+                    esc(&short)
+                ));
+            }
+        }
+        if grect.w > 90.0 && grect.h > 22.0 {
+            s.push_str(&format!(
+                "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"11\" font-weight=\"600\" fill=\"var(--dws-text)\">{}</text>",
+                grect.x + 5.0,
+                grect.y + 15.0,
+                esc(dir)
+            ));
+        }
+    }
+    s.push_str("</svg>");
+    s
+}
+
 /// Daily additions (above the baseline) vs deletions (below), one pair
 /// of bars per active day. Values are also in `<title>` per bar, and the
 /// legend labels carry the meaning without relying on colour alone.
