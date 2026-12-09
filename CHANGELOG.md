@@ -2,6 +2,21 @@
 
 Mọi thay đổi đáng chú ý của project được ghi vào đây, theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-09
+
+### Added
+
+- Quét song song: xử lý file bằng thread pool (`std::thread::scope`, chunk theo số CPU) khi cây quét có từ 32 file; kết quả giữ nguyên thứ tự đã sort nên output không đổi. Thêm danh sách thư mục rỗng (không chứa file nào bên dưới) vào `ScanReport`, hiển thị ở mọi định dạng.
+- Định dạng `--format csv`: một dòng mỗi file (path, ngôn ngữ, bytes/lines/code/comment/blank, markers, is_test, cờ hygiene, số hàm, dòng dài, modified) để nạp spreadsheet/script; trường chứa `,`/`"`/xuống dòng được trích quote theo RFC 4180.
+- Định dạng `--format sarif`: SARIF 2.1.0 cho GitHub code scanning — rules cho marker (theo từng loại TODO/FIXME/...), file rỗng/quá lớn, hàm dài/phức tạp (top N) và import cycles (mỗi SCC một result).
+- HTML: treemap kích thước ở tab Structure (240 file lớn nhất theo bytes, nhóm theo thư mục top-level, màu theo hue ngôn ngữ, hover xem path + bytes); ô lọc "Filter tables" lọc mọi bảng theo text và click tiêu đề cột để sắp xếp tăng/giảm dần (JS thuần, không framework).
+- Hygiene mở rộng: phát hiện file generated (header `@generated`/`do not edit`/`code generated` ở các dòng đầu), file minified-looking (≥3 dòng code, dòng dài nhất ≥500 và độ dài trung bình ≥200), file có UTF-8 BOM, thư mục rỗng và đường dẫn va chạm hoa/thường (chỉ khác chữ hoa/thường — xung đột trên filesystem không phân biệt hoa thường). Hiển thị ở tab Hygiene (HTML), text, JSON (`generated_files`/`minified_files`/`bom_files`/`empty_dirs`/`case_collisions`) và Markdown.
+
+### Changed
+
+- `FileStat` thêm `is_generated`/`is_minified`/`has_bom`; `ScanReport` thêm `empty_dirs`; `collect::scan` xử lý file qua helper thuần `process_file` chạy song song có giới hạn.
+- E2E csv/sarif/hygiene/parallel tách thành `tests/scan_formats.rs` để `tests/scan_cli.rs` giữ dưới budget kích thước file.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

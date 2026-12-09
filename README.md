@@ -40,6 +40,10 @@ cargo build --release
 - **Test gaps (0.7.0)**: file production chưa có file test ghép cặp theo tên module lõi + đường dẫn cha (bỏ segment `src`/`tests` đầu, hiểu layout mirror `tests/unit/...`; entrypoint `main`/`index`/`mod`/`lib` được miễn), và file test không chứa dòng `assert`/`expect(` nào.
 - **Tuổi TODO & ownership (0.7.0)**: `git blame` riêng cho các file có marker — marker cũ nhất kèm tuổi (ngày) và tác giả cuối chạm dòng; ownership/bus factor theo thư mục top-level từ số commit của từng tác giả trên từng file (bus factor 50% = số tác giả lớn nhất cần để phủ 50% commits).
 - **License headers (0.7.0)**: đếm file có copyright/license/SPDX trong các dòng không trống đầu tiên, ở tab Hygiene.
+- **Quét song song + thư mục rỗng (0.8.0)**: cây từ 32 file được xử lý bằng thread pool thuần `std` (chunk theo số CPU), kết quả sort lại như cũ nên output không đổi; thư mục không chứa file nào bên dưới được liệt kê ở mọi định dạng (`empty_dirs` trong JSON).
+- **CSV & SARIF (0.8.0)**: `--format csv` xuất một dòng mỗi file (kèm cờ hygiene) cho spreadsheet/script; `--format sarif` xuất SARIF 2.1.0 (rules: từng loại marker, file rỗng/quá lớn, hàm dài/phức tạp nhất, import cycles) để GitHub code scanning hiển thị ngay trong PR.
+- **Treemap + lọc/sắp xếp bảng HTML (0.8.0)**: tab Structure có treemap 240 file lớn nhất (nhóm theo thư mục top-level, màu hue theo ngôn ngữ); ô "Filter tables" ở đầu trang lọc mọi bảng theo text, click tiêu đề cột để sắp xếp.
+- **Hygiene mở rộng (0.8.0)**: file generated (header đầu file), minified-looking (dòng dài + trung bình dài), file có UTF-8 BOM, thư mục rỗng và đường dẫn chỉ khác hoa/thường (va chạm trên filesystem không phân biệt case) — ở tab Hygiene và mọi định dạng text/JSON/Markdown.
 - **HTML dạng tab (0.2.0)**: Overview / Languages / Structure / History / Functions & tests / Hygiene / Dependencies / Files trong một file, chuyển theme System/Light/Dark ngay trên trang.
 - Tôn trọng `.gitignore` (và `.git/info/exclude`, global gitignore), bỏ qua file binary (chứa NUL / không phải UTF-8) và file quá lớn. File report tự ghi không bao giờ được tính lại vào chính nó.
 
@@ -61,8 +65,8 @@ Ngôn ngữ khác (Ruby, PHP, Shell, Haskell, ...): **không** trích xuất imp
 
 ```text
 codebase-stats [PATH] [OPTIONS]
-  -o, --output <FILE>      File report (mặc định: codebase-stats.html / .json / .md)
-      --format <FMT>       html (mặc định) | json | text (ra stdout) | md (Markdown)
+  -o, --output <FILE>      File report (mặc định: codebase-stats.html / .json / .md / .csv / .sarif)
+      --format <FMT>       html (mặc định) | json | text (ra stdout) | md | csv | sarif
       --no-open            Không tự mở browser
       --hidden             Bao gồm file/thư mục ẩn
       --no-gitignore       Bỏ qua .gitignore khi duyệt cây thư mục
@@ -78,7 +82,7 @@ codebase-stats [PATH] [OPTIONS]
 
 ## Hướng tiếp theo
 
-Đã làm ở 0.7.0: complexity/doc/public theo hàm, clone type-2, test gaps, tuổi TODO qua blame + ownership/bus factor, license headers (các mục 0.6.0 trở xuống cũng đã xong).
+Đã làm ở 0.8.0: quét song song, xuất CSV/SARIF, treemap + lọc/sắp xếp bảng HTML, hygiene mở rộng (generated/minified/BOM/thư mục rỗng/va chạm hoa thường). Các mục 0.7.0 trở xuống cũng đã xong.
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
