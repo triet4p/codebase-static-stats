@@ -1,12 +1,12 @@
 //! Content of each report tab.
 
-use crate::aggregate::{
+use crate::analysis::aggregate::{
     by_extension, by_language, by_top_dir, dependencies_by_ecosystem, duplicates, eol_stats,
     function_stats, FunctionStats, LangAgg, TestRatio,
 };
+use crate::collect::{FileStat, ScanReport, MARKERS};
 use crate::format::{fmt_time, html_escape as esc, human_bytes, num, pct};
 use crate::report::html::charts;
-use crate::scan::{FileStat, ScanReport, MARKERS};
 use std::collections::HashMap;
 
 pub struct Ctx<'a> {
@@ -35,20 +35,20 @@ impl<'a> Ctx<'a> {
         self.hues
             .get(name)
             .copied()
-            .unwrap_or_else(|| crate::lang::hue_for(name))
+            .unwrap_or_else(|| crate::languages::hue_for(name))
     }
     pub fn ratio(&self) -> TestRatio {
-        crate::aggregate::test_ratio(self.files())
+        crate::analysis::aggregate::test_ratio(self.files())
     }
     pub fn fns(&self) -> FunctionStats {
         function_stats(self.files())
     }
-    pub fn eol(&self) -> crate::aggregate::EolStats {
+    pub fn eol(&self) -> crate::analysis::aggregate::EolStats {
         eol_stats(self.files())
     }
 }
 
-fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
+pub(super) fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
     let mut s = String::from("<div class=\"table-wrap\"><table class=\"dws-table\"><thead><tr>");
     for h in headers {
         s.push_str(&format!("<th>{}</th>", esc(h)));
@@ -71,7 +71,7 @@ fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
     s
 }
 
-fn file_cell(path: &str) -> String {
+pub(super) fn file_cell(path: &str) -> String {
     format!("<span class=\"mono\">{}</span>", esc(path))
 }
 
@@ -93,7 +93,7 @@ fn cards(items: &[(&str, &str)]) -> String {
     s
 }
 
-fn card(title: &str, desc: &str, inner: String) -> String {
+pub(super) fn card(title: &str, desc: &str, inner: String) -> String {
     format!("<section class=\"dws-card\"><h3 class=\"dws-subsection-title\">{title}</h3><p class=\"dws-meta\">{desc}</p>{inner}</section>")
 }
 
@@ -106,14 +106,18 @@ fn lang_donut_parts(ctx: &Ctx, take: usize) -> Vec<(String, u64, u16)> {
         .collect();
     let rest: u64 = ctx.langs.iter().skip(take).map(|l| l.code as u64).sum();
     if rest > 0 {
-        parts.push(("Other".to_string(), rest, crate::lang::hue_for("Other")));
+        parts.push((
+            "Other".to_string(),
+            rest,
+            crate::languages::hue_for("Other"),
+        ));
     }
     parts
 }
 
 pub fn overview(ctx: &Ctx) -> String {
     let files = ctx.files();
-    let (lines, code, _, _, bytes) = crate::aggregate::totals(files);
+    let (lines, code, _, _, bytes) = crate::analysis::aggregate::totals(files);
     let ratio = ctx.ratio();
     let fns = ctx.fns();
     let markers: u32 = files.iter().map(|f| f.marker_total()).sum();
@@ -130,6 +134,14 @@ pub fn overview(ctx: &Ctx) -> String {
     let n_deps = num(ctx.report.dependencies.len() as u64);
     let n_markers = num(markers as u64);
     let commits_str = ctx.report.git.as_ref().map(|g| num(g.commits as u64));
+    let imports_str = {
+        let n: usize = ctx.files().iter().map(|f| f.imports.len()).sum();
+        if n > 0 {
+            Some(num(n as u64))
+        } else {
+            None
+        }
+    };
     let mut card_items: Vec<(&str, &str)> = vec![
         (&n_files, "Files scanned"),
         (&n_code, "Code lines"),
@@ -140,6 +152,9 @@ pub fn overview(ctx: &Ctx) -> String {
     ];
     if let Some(c) = &commits_str {
         card_items.push((c.as_str(), "Git commits"));
+    }
+    if let Some(s) = &imports_str {
+        card_items.push((s.as_str(), "Import statements"));
     }
     s.push_str(&cards(&card_items));
     let parts = lang_donut_parts(ctx, 8);
@@ -162,7 +177,7 @@ pub fn overview(ctx: &Ctx) -> String {
             &d.name,
             &num(d.code as u64),
             d.code as f64 / max_dir,
-            crate::lang::hue_for(&d.name),
+            crate::languages::hue_for(&d.name),
         ));
     }
     s.push_str("<div class=\"grid-2\">");
@@ -202,7 +217,7 @@ pub fn overview(ctx: &Ctx) -> String {
 }
 
 pub fn languages(ctx: &Ctx) -> String {
-    let (_, code, _, _, _) = crate::aggregate::totals(ctx.files());
+    let (_, code, _, _, _) = crate::analysis::aggregate::totals(ctx.files());
     let max_code = ctx.langs.first().map(|l| l.code).unwrap_or(0).max(1) as f64;
     let rows: Vec<Vec<String>> = ctx
         .langs
@@ -255,7 +270,12 @@ pub fn structure(ctx: &Ctx) -> String {
                 num(d.files as u64),
                 num(d.code as u64),
                 human_bytes(d.bytes),
-                charts::bar_row("", "", d.code as f64 / max_dir, crate::lang::hue_for("dir")),
+                charts::bar_row(
+                    "",
+                    "",
+                    d.code as f64 / max_dir,
+                    crate::languages::hue_for("dir"),
+                ),
             ]
         })
         .collect();
@@ -294,13 +314,14 @@ pub fn structure(ctx: &Ctx) -> String {
     ));
     s.push_str(&bucket_card(
         "File size distribution",
-        crate::aggregate::size_buckets(files),
+        crate::analysis::aggregate::size_buckets(files),
     ));
     s.push_str(&bucket_card(
         "Lines-per-file distribution",
-        crate::aggregate::line_buckets(files),
+        crate::analysis::aggregate::line_buckets(files),
     ));
     s.push_str("</div>");
+    s.push_str(&crate::report::html::coupling::import_coupling_card(ctx));
     s
 }
 
@@ -375,16 +396,17 @@ pub fn functions_tests(ctx: &Ctx) -> String {
         })
         .collect::<Vec<_>>()
         .join("");
-    let long_rows: Vec<Vec<String>> = crate::aggregate::longest_functions(ctx.files(), ctx.top_n)
-        .iter()
-        .map(|(file, name, line, len)| {
-            vec![
-                format!("<span class=\"mono\">{}:{}</span>", esc(file), line),
-                esc(name),
-                format!("{} lines", num(*len as u64)),
-            ]
-        })
-        .collect();
+    let long_rows: Vec<Vec<String>> =
+        crate::analysis::aggregate::longest_functions(ctx.files(), ctx.top_n)
+            .iter()
+            .map(|(file, name, line, len)| {
+                vec![
+                    format!("<span class=\"mono\">{}:{}</span>", esc(file), line),
+                    esc(name),
+                    format!("{} lines", num(*len as u64)),
+                ]
+            })
+            .collect();
     s.push_str("<div class=\"grid-2\">");
     s.push_str(&card(
         "Test vs production by language",
@@ -540,7 +562,7 @@ pub fn hygiene(ctx: &Ctx) -> String {
                     num(git.recent_30d as u64),
                     num(git.recent_90d as u64)
                 );
-                let hotspots = crate::aggregate::git_hotspots(files, git, ctx.top_n);
+                let hotspots = crate::analysis::aggregate::git_hotspots(files, git, ctx.top_n);
                 let inner = if hotspots.is_empty() {
                     "<p class=\"dws-meta\">No tracked-file history in range.</p>".to_string()
                 } else {
@@ -577,7 +599,7 @@ pub fn hygiene(ctx: &Ctx) -> String {
                 "<div class=\"dws-status\">Git history skipped.</div>".to_string(),
             ),
         };
-        let pairs = crate::clone::clone_pairs(files, ctx.top_n);
+        let pairs = crate::analysis::clones::clone_pairs(files, ctx.top_n);
         let clone_inner = if pairs.is_empty() {
             "<div class=\"dws-status dws-status--success\">No cloned blocks above threshold (5-line shingles, at least 2 shared, at least 10% containment).</div>".to_string()
         } else {

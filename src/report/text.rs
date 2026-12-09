@@ -1,12 +1,13 @@
 //! Plain-text report for stdout.
 
-use crate::aggregate::{
+use crate::analysis::aggregate::{
     by_language, dependencies_by_ecosystem, duplicates, eol_stats, function_stats, git_hotspots,
     longest_functions, test_ratio, totals,
 };
-use crate::clone::clone_pairs;
+use crate::analysis::clones::clone_pairs;
+use crate::analysis::imports::build_graph;
+use crate::collect::ScanReport;
 use crate::format::{fmt_time, human_bytes, num, pct};
-use crate::scan::ScanReport;
 
 pub fn render_text(report: &ScanReport) -> String {
     let files = &report.files;
@@ -143,6 +144,42 @@ pub fn render_text(report: &ScanReport) -> String {
             ));
         }
         s.push('\n');
+    }
+
+    {
+        let graph = build_graph(files);
+        if graph.has_imports() {
+            s.push_str("Imports & coupling\n");
+            s.push_str(&format!(
+                "  Internal edges: {}  External imports: {} ({} unique specs)\n",
+                num(graph.internal_count() as u64),
+                num(graph.external_count() as u64),
+                num(graph.external_specs(usize::MAX).len() as u64)
+            ));
+            s.push_str("  Supported languages: Rust, Python, JavaScript, TypeScript, Go, Java, C#, C, C++ (#include with quotes only)\n");
+            for (path, count) in graph.fan_in(5) {
+                s.push_str(&format!("    fan-in {count}  {path}\n"));
+            }
+            for (path, count) in graph.fan_out(5) {
+                s.push_str(&format!("    fan-out {count}  {path}\n"));
+            }
+            for (a, b, count) in graph.top_pairs(5) {
+                s.push_str(&format!("    pair {count}x  {a} -> {b}\n"));
+            }
+            if !graph.cycles.is_empty() {
+                s.push_str(&format!("  Cycles: {}\n", num(graph.cycles.len() as u64)));
+                for cycle in &graph.cycles {
+                    let mut shown = cycle.clone();
+                    if let Some(first) = cycle.first().cloned() {
+                        shown.push(first);
+                    }
+                    s.push_str(&format!("    cycle: {}\n", shown.join(" -> ")));
+                }
+            } else {
+                s.push_str("  Cycles: 0\n");
+            }
+            s.push('\n');
+        }
     }
 
     let mut largest: Vec<_> = files.iter().collect();

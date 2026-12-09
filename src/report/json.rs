@@ -1,11 +1,12 @@
 //! JSON report (hand-escaped, no serde dependency).
 
-use crate::aggregate::{
+use crate::analysis::aggregate::{
     by_language, eol_stats, function_stats, git_hotspots, longest_functions, test_ratio, totals,
 };
-use crate::clone::clone_pairs;
+use crate::analysis::clones::clone_pairs;
+use crate::analysis::imports::build_graph;
+use crate::collect::{ScanReport, MARKERS};
 use crate::format::json_escape as jesc;
-use crate::scan::{ScanReport, MARKERS};
 
 pub fn render_json(report: &ScanReport, top_n: usize) -> String {
     let files = &report.files;
@@ -150,6 +151,69 @@ pub fn render_json(report: &ScanReport, top_n: usize) -> String {
         ));
     }
     s.push_str("],\n");
+
+    {
+        let graph = build_graph(files);
+        s.push_str(&format!(
+            "  \"imports\": {{\"internal_edges\": {}, \"external_imports\": {}, \"external_specs\": [",
+            graph.internal_count(),
+            graph.external_count()
+        ));
+        for (i, (spec, count)) in graph.external_specs(top_n).iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"spec\": \"{}\", \"count\": {}}}",
+                jesc(spec),
+                count
+            ));
+        }
+        s.push_str("], \"fan_in\": [");
+        for (i, (path, count)) in graph.fan_in(top_n).iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"path\": \"{}\", \"count\": {}}}",
+                jesc(path),
+                count
+            ));
+        }
+        s.push_str("], \"fan_out\": [");
+        for (i, (path, count)) in graph.fan_out(top_n).iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"path\": \"{}\", \"count\": {}}}",
+                jesc(path),
+                count
+            ));
+        }
+        s.push_str("], \"top_pairs\": [");
+        for (i, (a, b, count)) in graph.top_pairs(top_n).iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"from\": \"{}\", \"to\": \"{}\", \"count\": {}}}",
+                jesc(a),
+                jesc(b),
+                count
+            ));
+        }
+        s.push_str("], \"cycles\": [");
+        for (i, cycle) in graph.cycles.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            let names: Vec<String> = cycle.iter().map(|n| format!("\"{}\"", jesc(n))).collect();
+            s.push_str(&format!("[{}]", names.join(",")));
+        }
+        s.push_str("]},");
+    }
+    s.push('\n');
 
     s.push_str(&format!(
         "  \"skipped_binary\": {},\n  \"skipped_large\": {},\n  \"errors\": [{}]\n}}\n",
