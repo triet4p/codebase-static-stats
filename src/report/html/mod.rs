@@ -9,6 +9,7 @@ pub mod dependencies;
 pub mod functions;
 pub mod history;
 pub mod hygiene;
+pub mod multi;
 pub mod sections;
 mod theme;
 
@@ -98,13 +99,16 @@ fn icon(path: &str) -> String {
     format!("<svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"{path}\"/></svg>")
 }
 
-pub fn render(
+/// (id, label, icon path, content) for the 8 standard report tabs.
+/// Shared by the single-repo shell and the multi-repo shell, which
+/// prefixes ids per repository.
+pub(crate) fn sections_for(
     report: &ScanReport,
     top_n: usize,
     diff: Option<&crate::analysis::diff::DiffReport>,
-) -> String {
+) -> Vec<(&'static str, &'static str, &'static str, String)> {
     let ctx = sections::Ctx::new(report, top_n, diff);
-    let tabs: [(&str, &str, &str, String); 8] = [
+    vec![
         ("overview", "Overview", "M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z", sections::overview(&ctx)),
         ("languages", "Languages", "M6 5L2.5 8 6 11M10 5l3.5 3L10 11", sections::languages(&ctx)),
         ("structure", "Structure", "M2 4.5A1.5 1.5 0 0 1 3.5 3H7l1.5 2H12.5A1.5 1.5 0 0 1 14 6.5V12a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12z", sections::structure(&ctx)),
@@ -113,7 +117,15 @@ pub fn render(
         ("hygiene", "Hygiene", "M8 1.8 13 4v4c0 3-2.2 5.2-5 6.2C5.2 13.2 3 11 3 8V4zM5.8 8l1.7 1.7L10.6 6.6", sections::hygiene(&ctx)),
         ("dependencies", "Dependencies", "M8 1.8 14 5v6l-6 3.2L2 11V5zM2 5l6 3.2L14 5M8 8.2v6", dependencies::dependencies(&ctx)),
         ("files", "Files", "M4 1.8h5L12.5 5v9H4zM9 1.8V5h3.5", sections::files_tab(&ctx)),
-    ];
+    ]
+}
+
+pub fn render(
+    report: &ScanReport,
+    top_n: usize,
+    diff: Option<&crate::analysis::diff::DiffReport>,
+) -> String {
+    let tabs = sections_for(report, top_n, diff);
 
     let mut h = String::with_capacity(48 * 1024);
     h.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");

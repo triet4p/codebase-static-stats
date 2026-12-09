@@ -3,7 +3,7 @@
 use crate::collect::ScanReport;
 use crate::format::fmt_time;
 
-fn cell(s: &str) -> String {
+pub(crate) fn cell(s: &str) -> String {
     if s.contains(',') || s.contains('"') || s.contains('\n') {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {

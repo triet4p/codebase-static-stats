@@ -16,7 +16,13 @@ fn rule(id: &str, short: &str, full: &str) -> String {
     )
 }
 
-pub fn render_sarif(report: &ScanReport, top_n: usize) -> String {
+/// Rules + results for one report; `uri_prefix` (repo label in
+/// multi-repo runs) is prepended to every artifact URI.
+pub(crate) fn sarif_parts(
+    report: &ScanReport,
+    top_n: usize,
+    uri_prefix: &str,
+) -> (Vec<String>, Vec<String>) {
     let files = &report.files;
     let graph = build_graph(files);
     let mut rules: Vec<String> = MARKERS
@@ -55,6 +61,14 @@ pub fn render_sarif(report: &ScanReport, top_n: usize) -> String {
                            message: String,
                            path: Option<&str>,
                            line: Option<u32>| {
+        let disp_path: Option<String> = path.map(|p| {
+            if uri_prefix.is_empty() {
+                p.to_string()
+            } else {
+                format!("{uri_prefix}/{p}")
+            }
+        });
+        let path = disp_path.as_deref();
         let location = match (path, line) {
             (Some(p), Some(l)) => format!(
                 "{{\"physicalLocation\": {{\"artifactLocation\": {{\"uri\": \"{}\"}}, \"region\": {{\"startLine\": {}}}}}}}",
@@ -126,6 +140,11 @@ pub fn render_sarif(report: &ScanReport, top_n: usize) -> String {
         }
     }
 
+    (rules, results)
+}
+
+pub fn render_sarif(report: &ScanReport, top_n: usize) -> String {
+    let (rules, results) = sarif_parts(report, top_n, "");
     let mut s = String::from("{\n");
     s.push_str("  \"$schema\": \"https://json.schemastore.org/sarif-2.1.0.json\",\n");
     s.push_str("  \"version\": \"2.1.0\",\n");
