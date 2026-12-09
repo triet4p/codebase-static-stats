@@ -1,17 +1,23 @@
-# codebase-stats
+# code-stats
 
 CLI Rust thống kê tĩnh codebase: LOC theo ngôn ngữ, tín hiệu sức khỏe code, và report HTML tự mở trên trình duyệt. Không cần server — một file HTML tự chứa (inline CSS/JS tối thiểu cho tab và chuyển theme, không asset ngoài) theo phong cách Databricks: sidebar dạng tab, theme sáng/tối/system, biểu đồ theo hue riêng từng ngôn ngữ.
 
-## Cài đặt / chạy
+## Quickstart
+
+Cài đặt trên Windows: tải `code-stats-setup.exe` từ [trang Releases](https://github.com/triet4p/codebase-static-stats/releases) rồi chạy file đó. Setup cài `code-stats.exe` vào `%LOCALAPPDATA%\Programs\code-stats` và thêm thư mục này vào PATH — mở lại terminal sau khi cài xong.
+
+Các lệnh cơ bản:
 
 ```bash
-cargo build --release
-./target/release/codebase-stats .            # HTML -> ./codebase-stats.html, tự mở browser
-./target/release/codebase-stats path/to/repo --format text
-./target/release/codebase-stats path/to/repo --format json -o stats.json
-./target/release/codebase-stats repoA repoB --format text   # quét nhiều repo/folder cùng lúc
-./target/release/codebase-stats --github owner/repo --github-user someuser --github-limit 5
+code-stats .                            # HTML report -> ./code-stats.html, tự mở browser
+code-stats path/to/repo --format text   # report dạng text ra stdout
+code-stats --github owner/repo          # clone + quét một repo GitHub
+code-stats repoA repoB                  # quét nhiều repo/folder cùng lúc
 ```
+
+Chạy từ source: `cargo build --release` rồi dùng binary ở `target/release/code-stats` (thêm `.exe` trên Windows).
+
+Tài liệu đầy đủ về mọi option (định dạng xuất, config file, diff/fail-on, nhiều repo, nguồn GitHub): xem [docs/usage.md](docs/usage.md). Lệnh `code-stats --help` hiện tóm tắt ngay trên terminal.
 
 ## Tính năng
 
@@ -36,7 +42,7 @@ cargo build --release
 - **Diff vs baseline (0.6.0)**: `--diff <baseline.json>` so lần quét hiện tại với một JSON report đã sinh trước đó — delta của tổng số (files/lines/code/blank/comment/bytes), markers từng loại, clone pairs, file/package cycles, file/hàm dài nhất, code theo ngôn ngữ và churn của hotspots. Hiển thị ở Overview + tab Languages (HTML), cuối text report, `diff` trong JSON và mục riêng trong Markdown. Nên sinh baseline và lần chạy hiện tại với cùng `--top` vì clones/hotspots trong JSON bị giới hạn theo `--top`.
 - **Fail-on gates (0.6.0)**: `--fail-on <RULE>` (lặp lại được) — rule số dạng `<metric><op><số>` với metric `files|lines|code|blank|comment|bytes|markers|clones|cycles|package_cycles|max_file_code|max_function_len` và op `>|>=|<|<=|==|!=` (vd `cycles>0`, `markers>100`, `max_file_code>1000`), hoặc rule đặc biệt không tham số `markers_increased|code_increased|code_decreased|cycles_increased|clones_increased` (cần baseline). Rule kích hoạt → in `fail-on: ...` ra stderr và exit code 1 (report vẫn được ghi); rule/số sai hoặc rule đặc biệt thiếu baseline → exit 2.
 - **Markdown summary (0.6.0)**: `--format md` xuất bản tóm tắt Markdown (bảng totals/languages, tests/functions, hotspots, coupling, cross-check, diff khi có) để dán vào PR comment.
-- **Config file (0.6.0)**: `.codebase-stats.toml` ở thư mục được quét (hoặc `--config <FILE>`) với các khóa `exclude`, `exclude_languages`, `format`, `top`, `max_file_size`, `hidden`, `no_gitignore`, `no_open`, `no_git`, `git_since`, `fail_on`, và `baseline` trong mục `[diff]` (đường dẫn tương đối tính từ thư mục chứa config). CLI ghi đè config (flag boolean trên CLI chỉ bật thêm, không tắt được bằng config). Cũng có `--exclude <PATTERN>` lặp lại trên CLI: tên trần khớp mọi component đường dẫn, `a/b` là prefix, `*` là wildcard.
+- **Config file (0.6.0)**: `.code-stats.toml` ở thư mục được quét (hoặc `--config <FILE>`) với các khóa `exclude`, `exclude_languages`, `format`, `top`, `max_file_size`, `hidden`, `no_gitignore`, `no_open`, `no_git`, `git_since`, `fail_on`, và `baseline` trong mục `[diff]` (đường dẫn tương đối tính từ thư mục chứa config; tên cũ `.codebase-stats.toml` vẫn được nhận). CLI ghi đè config (flag boolean trên CLI chỉ bật thêm, không tắt được bằng config). Cũng có `--exclude <PATTERN>` lặp lại trên CLI: tên trần khớp mọi component đường dẫn, `a/b` là prefix, `*` là wildcard.
 - **Complexity/doc/public theo hàm (0.7.0)**: độ phức tạp ước lượng xấp xỉ cyclomatic = 1 + token rẽ nhánh (`if/for/while/case/catch`, `&&`, `||`, match arms, `?`) trên các dòng code trong span hàm (không bóc string — heuristic, xem histogram và danh sách hàm phức tạp nhất ở tab Functions), tỷ lệ hàm có comment/doc ngay phía trên, và số hàm public/exported theo file.
 - **Clone type-2 (0.7.0)**: ngoài clone chính xác, chuẩn hoá định danh/literal/số thành placeholder (`ID`/`STR`/`NUM`, giữ keyword) rồi mới shingle — bắt được copy-paste đã đổi tên biến. Chỉ liệt kê cặp type-2 chưa được tìm thấy ở dạng chính xác.
 - **Test gaps (0.7.0)**: file production chưa có file test ghép cặp theo tên module lõi + đường dẫn cha (bỏ segment `src`/`tests` đầu, hiểu layout mirror `tests/unit/...`; entrypoint `main`/`index`/`mod`/`lib` được miễn), và file test không chứa dòng `assert`/`expect(` nào.
@@ -44,7 +50,7 @@ cargo build --release
 - **License headers (0.7.0)**: đếm file có copyright/license/SPDX trong các dòng không trống đầu tiên, ở tab Hygiene.
 - **Quét song song + thư mục rỗng (0.8.0)**: cây từ 32 file được xử lý bằng thread pool thuần `std` (chunk theo số CPU), kết quả sort lại như cũ nên output không đổi; thư mục không chứa file nào bên dưới được liệt kê ở mọi định dạng (`empty_dirs` trong JSON).
 - **Nhiều repo/folder cùng lúc (0.9.0)**: truyền nhiều PATH — mỗi repo vẫn có đầy đủ phân tích như quét đơn (tab riêng trong HTML kèm tab tổng quan gộp totals/languages/treemap, mục riêng trong text/Markdown, `repos[].stats` trong JSON, cột `repo` trong CSV, URI tiền tố `<label>/` trong SARIF). Một nguồn lỗi không chặn các nguồn còn lại (mục `failures`); `--fail-on` đánh giá trên từng repo. `--diff` baseline đơn chưa hỗ trợ ở chế độ nhiều repo.
-- **Nguồn GitHub (0.9.0)**: `--github owner/repo` (hoặc URL/`git@host:owner/repo`, lặp lại được) clone `--depth 1` bằng `git` CLI vào `.tmp/codebase-stats-clones/` rồi quét và dọn sau khi xong (giữ lại bằng `--keep-clones`, đổi bằng `--clone-dir`); `--github-user <user>` quét mọi repo của user (lọc `--skip-forks`/`--skip-archived`/`--github-limit`), `--list-repos` chỉ liệt kê rồi thoát. Liệt kê qua `gh` CLI khi có, fallback `curl` gọi GitHub API (token từ `GITHUB_TOKEN`) — không thêm HTTP dependency; repo private dùng credential `gh`/`git` sẵn có.
+- **Nguồn GitHub (0.9.0)**: `--github owner/repo` (hoặc URL/`git@host:owner/repo`, lặp lại được) clone `--depth 1` bằng `git` CLI vào `.tmp/code-stats-clones/` rồi quét và dọn sau khi xong (giữ lại bằng `--keep-clones`, đổi bằng `--clone-dir`); `--github-user <user>` quét mọi repo của user (lọc `--skip-forks`/`--skip-archived`/`--github-limit`), `--list-repos` chỉ liệt kê rồi thoát. Liệt kê qua `gh` CLI khi có, fallback `curl` gọi GitHub API (token từ `GITHUB_TOKEN`) — không thêm HTTP dependency; repo private dùng credential `gh`/`git` sẵn có.
 - **CSV & SARIF (0.8.0)**: `--format csv` xuất một dòng mỗi file (kèm cờ hygiene) cho spreadsheet/script; `--format sarif` xuất SARIF 2.1.0 (rules: từng loại marker, file rỗng/quá lớn, hàm dài/phức tạp nhất, import cycles) để GitHub code scanning hiển thị ngay trong PR.
 - **Treemap + lọc/sắp xếp bảng HTML (0.8.0)**: tab Structure có treemap 240 file lớn nhất (nhóm theo thư mục top-level, màu hue theo ngôn ngữ); ô "Filter tables" ở đầu trang lọc mọi bảng theo text, click tiêu đề cột để sắp xếp.
 - **Hygiene mở rộng (0.8.0)**: file generated (header đầu file), minified-looking (dòng dài + trung bình dài), file có UTF-8 BOM, thư mục rỗng và đường dẫn chỉ khác hoa/thường (va chạm trên filesystem không phân biệt case) — ở tab Hygiene và mọi định dạng text/JSON/Markdown.
@@ -67,34 +73,11 @@ Ngôn ngữ khác (Ruby, PHP, Shell, Haskell, ...): **không** trích xuất imp
 
 ### CLI
 
-```text
-codebase-stats [PATH]... [OPTIONS]
-  -o, --output <FILE>      File report (mặc định: codebase-stats.html / .json / .md / .csv / .sarif)
-      --format <FMT>       html (mặc định) | json | text (ra stdout) | md | csv | sarif
-      --no-open            Không tự mở browser
-      --hidden             Bao gồm file/thư mục ẩn
-      --no-gitignore       Bỏ qua .gitignore khi duyệt cây thư mục
-      --max-file-size <S>  Bỏ qua file lớn hơn S (vd 5MB, 500KB, 1048576)
-      --top <N>            Số dòng trong các bảng top (mặc định: 20)
-      --config <FILE>      File cấu hình (mặc định: <PATH>/.codebase-stats.toml nếu có)
-      --diff <BASELINE>    So với JSON report trước đó và hiển thị delta
-      --fail-on <RULE>     Thoát 1 khi rule kích hoạt (vd cycles>0; lặp lại được)
-      --exclude <PATTERN>  Loại trừ đường dẫn theo mẫu (lặp lại được)
-      --github <SPEC>      Quét thêm repo GitHub (owner/repo, URL, git@...) — lặp lại được
-      --github-user <USER> Quét mọi repo của user GitHub này
-      --skip-forks         Bỏ qua fork (chỉ dùng với --github-user)
-      --skip-archived      Bỏ qua repo archived (chỉ dùng với --github-user)
-      --github-limit <N>   Quét tối đa N repo của user (chỉ dùng với --github-user)
-      --list-repos         Chỉ liệt kê repo của user rồi thoát (cần --github-user)
-      --clone-dir <DIR>    Thư mục chứa bản clone tạm (mặc định: .tmp/codebase-stats-clones)
-      --keep-clones        Giữ lại bản clone sau khi quét
-  -h, --help               Hiện trợ giúp
-  -V, --version            Hiện phiên bản
-```
+`code-stats --help` hiện đầy đủ option trên terminal. Tham chiếu chi tiết từng nhóm option (định dạng xuất, config file `.code-stats.toml`, diff/fail-on gates, quét nhiều repo và nguồn GitHub): xem [docs/usage.md](docs/usage.md).
 
 ## Hướng tiếp theo
 
-Đã làm ở 0.9.0: quét nhiều repo/folder cùng lúc, nguồn GitHub (`--github`/`--github-user`). Các mục 0.8.0 trở xuống cũng đã xong.
+Đã làm ở 1.0.0: đổi tên CLI thành `code-stats`, installer một file `code-stats-setup.exe` (cài binary + thêm PATH), README quickstart + tài liệu đầy đủ ở `docs/usage.md`. Các mục 0.9.0 trở xuống cũng đã xong.
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
@@ -118,4 +101,4 @@ cargo test --workspace   # unit (tests/unit/ mirror src/) + e2e CLI trên fixtur
 python <tester-skill-dir>/check_repo.py all --root .
 ```
 
-Cấu trúc thư mục, quy tắc code/test/git và lệnh kiểm tra chuẩn: xem `AGENTS.md`. Tóm tắt: `src/lib.rs` + `src/main.rs` mỏng; `collect.rs` thu thập nguồn, `analysis/` phân tích theo năng lực (lines, manifest, imports, packages, git, clones, aggregate), `report/` xuất text/JSON/HTML.
+Cấu trúc thư mục, quy tắc code/test/git và lệnh kiểm tra chuẩn: xem `AGENTS.md`. Tóm tắt: `src/lib.rs` + `src/main.rs` mỏng; `collect.rs` thu thập nguồn, `github.rs` lo nguồn GitHub, `analysis/` phân tích theo năng lực (lines, manifest, imports, packages, git, clones, aggregate), `report/` xuất HTML/text/JSON/Markdown/CSV/SARIF (kể cả nhiều repo), `installer/` là setup một file cho bản release.

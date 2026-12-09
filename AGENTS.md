@@ -1,16 +1,16 @@
-# codebase-stats — project rules
+# code-stats — project rules
 
 CLI Rust thống kê tĩnh codebase: LOC theo ngôn ngữ, tín hiệu cấu trúc/sức khỏe, dependency inventory; xuất report HTML (tự mở browser), text và JSON.
 
 ## Directory structure
 
 ```text
-Cargo.toml                 # manifest crate (lib + bin cùng tên)
+Cargo.toml                 # manifest crate: lib `codebase_stats` + bin `code-stats` (tên bin rút gọn cho người dùng; không đổi tên lib để tránh churn toàn bộ test)
 src/
   lib.rs                   # khai báo module công khai; không chứa logic
   main.rs                  # entry point mỏng: gọi cli::run(), map ExitCode
   cli.rs                   # adapter CLI: parse args (nhiều PATH + --github/--github-user), usage, config/diff/fail-on wiring, mở browser theo OS
-  config.rs                # parse .codebase-stats.toml (subset tay, không thêm TOML dependency)
+  config.rs                # parse .code-stats.toml (fallback tên cũ .codebase-stats.toml; subset tay, không thêm TOML dependency)
   collect.rs               # thu thập nguồn: duyệt cây (ignore crate), xử lý file song song (std threads), FileStat/ScanReport (+RepoScan/MultiReport nhiều repo), empty_dirs, exclude từ config/CLI
   languages.rs             # LangDef, bảng ngôn ngữ (extension, comment, fn keyword), phân loại test file
   format.rs                # human_bytes/num/fmt_time, escape HTML/JSON, pct (dùng chung)
@@ -47,6 +47,9 @@ src/
       hygiene.rs           # card Hygiene mở rộng (generated/minified/BOM/empty dirs/case collision)
       multi.rs             # vỏ HTML nhiều repo: tab tổng quan gộp + nhóm tab theo từng repo (tái dùng sections_for của từng repo)
       sections.rs          # các tab còn lại: overview, languages, structure, hygiene, files
+installer/                 # crate setup một file cho bản release (workspace riêng, detach khỏi root):
+  payload/code-stats.exe   #   binary thật do release build copy vào (đã gitignore, không commit)
+  src/main.rs              #   nhúng payload bằng include_bytes!, cài vào %LOCALAPPDATA%\Programs\code-stats + thêm PATH user qua PowerShell
 tests/
   unit.rs                  # harness khai báo các module test mirror
   unit/
@@ -57,7 +60,7 @@ tests/
   scan_multi.rs            # e2e: quét nhiều repo local + clone từ bare repo local, partial failure, cleanup clone
   scan_quality.rs          # e2e: quality signals (complexity/type2/test-gaps/blame/ownership)
 .github/workflows/ci.yml   # change-validation: fmt + clippy -D warnings + cargo test
-docs/                      # tài liệu thiết kế (đây là nơi các quyết định lớn được ghi)
+docs/                      # tài liệu thiết kế + docs/usage.md (tham chiếu option đầy đủ; README chỉ giữ quickstart)
 ```
 
 Quy tắc tổ chức:
@@ -106,4 +109,4 @@ Kỷ luật test:
 
 - Conventional Commits `<type>(<scope>): <mô tả lowercase, không dấu chấm cuối>`, một thay đổi logic/commit, soft cap ~800 dòng và ~10 files/commit; stage theo tên file/scoped porcelain, không `git add .`.
 - Solo project: commit thẳng `main`. Đẩy `main` lên `origin` trước khi tag.
-- Release: bump `version` trong `Cargo.toml` + mục `CHANGELOG.md` (Keep a Changelog, SemVer) cùng đợt tính năng; tag annotated `vX.Y.Z`, tạo GitHub Release với notes viết tay (không `--generate-notes` thuần), đính kèm binary Windows x86_64 kèm SHA-256 trong notes.
+- Release: bump `version` trong `Cargo.toml` + `installer/Cargo.toml` + mục `CHANGELOG.md` (Keep a Changelog, SemVer) cùng đợt tính năng; chạy `cargo build --release` ở root, copy `target/release/code-stats.exe` vào `installer/payload/`, chạy `cargo build --release --manifest-path installer/Cargo.toml`; đẩy `main` lên `origin`, chờ CI xanh, tag annotated `vX.Y.Z`, tạo GitHub Release với notes viết tay (không `--generate-notes` thuần), đính kèm duy nhất asset `code-stats-setup.exe` (Windows x86_64) kèm SHA-256 trong notes. Test của installer crate chạy tay bằng `cargo test --manifest-path installer/Cargo.toml` (cần payload tồn tại), không nằm trong CI gate của root.

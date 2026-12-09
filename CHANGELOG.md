@@ -2,6 +2,18 @@
 
 Mọi thay đổi đáng chú ý của project được ghi vào đây, theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-09
+
+### Changed
+
+- Đổi tên CLI từ `codebase-stats` thành `code-stats`: tên binary, tên file report mặc định (`code-stats.html` / `.json` / `.md` / `.csv` / `.sarif`), brand trong HTML/text/Markdown/SARIF và thư mục clone tạm (`.tmp/code-stats-clones/`). Crate thư viện trong Cargo vẫn giữ tên nội bộ cũ, chỉ tên binary đổi.
+- Config đổi tên chính thành `.code-stats.toml`; tên cũ `.codebase-stats.toml` vẫn được nhận khi tên mới không tồn tại.
+- README cấu trúc lại: Quickstart (cài đặt + lệnh cơ bản) ở đầu trang; tham chiếu đầy đủ mọi option chuyển sang `docs/usage.md`.
+
+### Added
+
+- Installer một file cho bản release Windows: `code-stats-setup.exe` nhúng sẵn binary `code-stats`, khi chạy sẽ cài vào `%LOCALAPPDATA%\Programs\code-stats` và thêm thư mục đó vào PATH của user hiện tại (qua PowerShell `[Environment]::SetEnvironmentVariable`, có broadcast thay đổi môi trường); tuỳ chọn `--dir <DIR>` và `--no-path`. Từ bản này, GitHub Release chỉ đính kèm asset setup này thay cho binary trần.
+
 ## [0.9.0] - 2026-12-09
 
 ### Added
