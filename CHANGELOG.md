@@ -2,6 +2,19 @@
 
 Mọi thay đổi đáng chú ý của project được ghi vào đây, theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-09
+
+### Added
+
+- Quét nhiều repo/folder trong một lần chạy: nhiều PATH trên CLI (`codebase-stats repoA repoB`). Mỗi repo giữ nguyên phân tích của quét đơn (coupling, clones, git, dependencies tính trong từng repo); phần gộp gồm totals/languages/treemap và danh sách repo. Mọi định dạng đều có biến thể nhiều repo: text (tổng gộp + mục từng repo), JSON (`repos[].label/source/stats`, `totals`, `failures`), Markdown (bảng repo + mục từng repo), CSV (cột `repo`), SARIF (URI tiền tố `<label>/`), HTML (tab tổng quan gộp + nhóm tab theo từng repo).
+- Nguồn GitHub: `--github <spec>` (lặp lại được) nhận `owner/repo`, URL https/ssh hoặc `git@host:owner/repo`, clone `--depth 1` bằng `git` CLI vào thư mục scratch (`.tmp/codebase-stats-clones/`, đổi bằng `--clone-dir`), quét xong thì dọn trừ khi `--keep-clones`. `--github-user <user>` liệt kê và quét mọi repo của một user (lọc `--skip-forks`, `--skip-archived`, giới hạn `--github-limit`); `--list-repos` chỉ in danh sách rồi thoát. Liệt kê dùng `gh` khi có, fallback `curl` gọi GitHub API (token từ `GITHUB_TOKEN`) — không thêm HTTP/TLS dependency nào.
+- Một nguồn lỗi (clone fail) không chặn các nguồn còn lại: failures được liệt kê trong mọi định dạng, report vẫn xuất khi còn ít nhất một repo quét thành công; tất cả đều fail thì thoát 1. `--fail-on` đánh giá trên từng repo (stderr ghi `[label]`).
+
+### Changed
+
+- `--diff` một baseline đơn chưa hỗ trợ khi quét nhiều repo — báo lỗi thoát 2 thay vì âm thầm so sai repo.
+- `html::sections_for` tách việc dựng 8 tab chuẩn khỏi vỏ trang để vỏ nhiều repo tái dùng; `sarif::sarif_parts` thêm tiền tố URI theo repo.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added

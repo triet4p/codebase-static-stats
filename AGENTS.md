@@ -9,11 +9,12 @@ Cargo.toml                 # manifest crate (lib + bin cùng tên)
 src/
   lib.rs                   # khai báo module công khai; không chứa logic
   main.rs                  # entry point mỏng: gọi cli::run(), map ExitCode
-  cli.rs                   # adapter CLI: parse args, usage, config/diff/fail-on wiring, mở browser theo OS
+  cli.rs                   # adapter CLI: parse args (nhiều PATH + --github/--github-user), usage, config/diff/fail-on wiring, mở browser theo OS
   config.rs                # parse .codebase-stats.toml (subset tay, không thêm TOML dependency)
-  collect.rs               # thu thập nguồn: duyệt cây (ignore crate), xử lý file song song (std threads), FileStat/ScanReport, empty_dirs, exclude từ config/CLI
+  collect.rs               # thu thập nguồn: duyệt cây (ignore crate), xử lý file song song (std threads), FileStat/ScanReport (+RepoScan/MultiReport nhiều repo), empty_dirs, exclude từ config/CLI
   languages.rs             # LangDef, bảng ngôn ngữ (extension, comment, fn keyword), phân loại test file
   format.rs                # human_bytes/num/fmt_time, escape HTML/JSON, pct (dùng chung)
+  github.rs                # nguồn GitHub: parse spec (owner/repo, URL, git@), liệt kê repo của user (gh CLI → curl fallback, không thêm HTTP dependency), clone --depth 1 bằng git CLI
   analysis/                # phân tích theo năng lực nghiệp vụ
     mod.rs                 # nhóm module phân tích
     lines.rs               # đếm dòng/comment/marker/long lines, EOL/indent/BOM, generated/minified, function spans (+complexity/doc/public), asserts, license header, normalized lines + type2 (đổi tên vẫn trùng)
@@ -34,6 +35,7 @@ src/
     md.rs                  # report Markdown (tóm tắt cho PR comment)
     csv.rs                 # report CSV theo từng file
     sarif.rs               # report SARIF 2.1.0 (findings cho code-scanning)
+    multi.rs               # điều phối render nhiều repo (text/json/md/csv/sarif) — tái dùng renderer từng repo
     json.rs                # report JSON (tự escape, không serde)
     html/
       mod.rs               # vỏ trang: shell/sidebar tabs, filter/sort bảng bằng JS inline, assembly các section
@@ -43,6 +45,7 @@ src/
       dependencies.rs      # tab Dependencies: inventory + cross-check declared-vs-imported
       functions.rs         # tab Functions & tests: complexity/doc/public API/test gaps
       hygiene.rs           # card Hygiene mở rộng (generated/minified/BOM/empty dirs/case collision)
+      multi.rs             # vỏ HTML nhiều repo: tab tổng quan gộp + nhóm tab theo từng repo (tái dùng sections_for của từng repo)
       sections.rs          # các tab còn lại: overview, languages, structure, hygiene, files
 tests/
   unit.rs                  # harness khai báo các module test mirror
@@ -51,6 +54,7 @@ tests/
     analysis/              # mirror src/analysis/: lines, manifest, imports, packages, git, clones, aggregate, diff
   scan_cli.rs              # e2e: chạy binary thật trên fixture tree trong repo
   scan_formats.rs          # e2e: csv/sarif, hygiene mở rộng, parallel scan, treemap/filter
+  scan_multi.rs            # e2e: quét nhiều repo local + clone từ bare repo local, partial failure, cleanup clone
   scan_quality.rs          # e2e: quality signals (complexity/type2/test-gaps/blame/ownership)
 .github/workflows/ci.yml   # change-validation: fmt + clippy -D warnings + cargo test
 docs/                      # tài liệu thiết kế (đây là nơi các quyết định lớn được ghi)
@@ -63,6 +67,7 @@ Quy tắc tổ chức:
 - Một concern/file; file mới phải dưới soft cap ~800 dòng (hiện tất cả ≤ ~450). Thêm tính năng mới → cân nhắc file/module mới thay vì phình file cũ.
 - Không thêm dependency khi std/third-party hiện có làm được (hiện chỉ có crate `ignore`); thêm dependency phải nêu lý do trong commit body.
 - Tên file/identifier không chứa phase/sprint ID; lịch sử nằm ở `CHANGELOG.md`.
+- Nhiều repo là lớp bao ngoài quanh `collect::scan` từng repo (không gộp file trước khi phân tích): coupling/clones/git tính trong từng repo như cũ; phần gộp chỉ gồm totals/languages/treemap overview và danh sách repo. `--diff` một baseline đơn chưa hỗ trợ ở chế độ nhiều repo (báo lỗi rõ ràng); `--fail-on` đánh giá trên từng repo. Nguồn GitHub đi qua `git clone` của git CLI (depth 1, vào thư mục scratch, dọn sau khi quét trừ khi `--keep-clones`) và API liệt kê repo qua `gh` rồi fallback `curl` — cố ý không thêm HTTP/TLS dependency.
 
 ## Testing (theo tester skill + testing discipline)
 
@@ -70,8 +75,8 @@ Ba tầng, đặt tại narrowest stage bao được hành vi thật:
 
 | Tầng | Vị trí | Nội dung | Chạy khi |
 |---|---|---|---|
-| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span + complexity/doc/public, asserts/license/generated/minified/BOM, EOL, parse manifest + own package name, parse git log/blame + daily, clone shingle/containment/type2, import extraction/resolve/cycles/package coupling, unused/missing deps cross-check, test gaps, case-collision, ownership, config parse, baseline/diff/fail-on, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
-| E2E | `tests/scan_cli.rs` (+ `tests/scan_formats.rs`) | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML/Markdown/CSV/SARIF output, gitignore, trùng lặp, git repo thật + dated commits, --diff/--fail-on exit code, config file, complexity/type2/test-gaps/blame, empty dirs/generated/minified, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
+| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span + complexity/doc/public, asserts/license/generated/minified/BOM, EOL, parse manifest + own package name, parse git log/blame + daily, clone shingle/containment/type2, import extraction/resolve/cycles/package coupling, unused/missing deps cross-check, test gaps, case-collision, ownership, config parse, baseline/diff/fail-on, format/escape, parse CLI args, parse spec GitHub + JSON liệt kê repo, gộp totals nhiều repo | Mọi thay đổi; CI bắt buộc |
+| E2E | `tests/scan_cli.rs` (+ `tests/scan_formats.rs`, `tests/scan_multi.rs`) | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML/Markdown/CSV/SARIF output, gitignore, trùng lặp, git repo thật + dated commits, --diff/--fail-on exit code, config file, complexity/type2/test-gaps/blame, empty dirs/generated/minified, nhiều repo local, clone từ bare repo local + cleanup, một nguồn lỗi vẫn xuất report; liệt kê/clone GitHub thật chỉ kiểm chứng thủ công (CI không gọi mạng ngoài) | Khi chạm CLI/scan/report |
 | UI contract | `node <skill>/scripts/check-ui-contract.mjs <theme>` khi sửa CSS | Kiểm tra token/contract của theme HTML | Khi sửa `report/html/theme.rs` |
 
 Lệnh chuẩn (cũng là CI gate):

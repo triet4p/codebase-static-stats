@@ -9,6 +9,8 @@ cargo build --release
 ./target/release/codebase-stats .            # HTML -> ./codebase-stats.html, tự mở browser
 ./target/release/codebase-stats path/to/repo --format text
 ./target/release/codebase-stats path/to/repo --format json -o stats.json
+./target/release/codebase-stats repoA repoB --format text   # quét nhiều repo/folder cùng lúc
+./target/release/codebase-stats --github owner/repo --github-user someuser --github-limit 5
 ```
 
 ## Tính năng
@@ -41,6 +43,8 @@ cargo build --release
 - **Tuổi TODO & ownership (0.7.0)**: `git blame` riêng cho các file có marker — marker cũ nhất kèm tuổi (ngày) và tác giả cuối chạm dòng; ownership/bus factor theo thư mục top-level từ số commit của từng tác giả trên từng file (bus factor 50% = số tác giả lớn nhất cần để phủ 50% commits).
 - **License headers (0.7.0)**: đếm file có copyright/license/SPDX trong các dòng không trống đầu tiên, ở tab Hygiene.
 - **Quét song song + thư mục rỗng (0.8.0)**: cây từ 32 file được xử lý bằng thread pool thuần `std` (chunk theo số CPU), kết quả sort lại như cũ nên output không đổi; thư mục không chứa file nào bên dưới được liệt kê ở mọi định dạng (`empty_dirs` trong JSON).
+- **Nhiều repo/folder cùng lúc (0.9.0)**: truyền nhiều PATH — mỗi repo vẫn có đầy đủ phân tích như quét đơn (tab riêng trong HTML kèm tab tổng quan gộp totals/languages/treemap, mục riêng trong text/Markdown, `repos[].stats` trong JSON, cột `repo` trong CSV, URI tiền tố `<label>/` trong SARIF). Một nguồn lỗi không chặn các nguồn còn lại (mục `failures`); `--fail-on` đánh giá trên từng repo. `--diff` baseline đơn chưa hỗ trợ ở chế độ nhiều repo.
+- **Nguồn GitHub (0.9.0)**: `--github owner/repo` (hoặc URL/`git@host:owner/repo`, lặp lại được) clone `--depth 1` bằng `git` CLI vào `.tmp/codebase-stats-clones/` rồi quét và dọn sau khi xong (giữ lại bằng `--keep-clones`, đổi bằng `--clone-dir`); `--github-user <user>` quét mọi repo của user (lọc `--skip-forks`/`--skip-archived`/`--github-limit`), `--list-repos` chỉ liệt kê rồi thoát. Liệt kê qua `gh` CLI khi có, fallback `curl` gọi GitHub API (token từ `GITHUB_TOKEN`) — không thêm HTTP dependency; repo private dùng credential `gh`/`git` sẵn có.
 - **CSV & SARIF (0.8.0)**: `--format csv` xuất một dòng mỗi file (kèm cờ hygiene) cho spreadsheet/script; `--format sarif` xuất SARIF 2.1.0 (rules: từng loại marker, file rỗng/quá lớn, hàm dài/phức tạp nhất, import cycles) để GitHub code scanning hiển thị ngay trong PR.
 - **Treemap + lọc/sắp xếp bảng HTML (0.8.0)**: tab Structure có treemap 240 file lớn nhất (nhóm theo thư mục top-level, màu hue theo ngôn ngữ); ô "Filter tables" ở đầu trang lọc mọi bảng theo text, click tiêu đề cột để sắp xếp.
 - **Hygiene mở rộng (0.8.0)**: file generated (header đầu file), minified-looking (dòng dài + trung bình dài), file có UTF-8 BOM, thư mục rỗng và đường dẫn chỉ khác hoa/thường (va chạm trên filesystem không phân biệt case) — ở tab Hygiene và mọi định dạng text/JSON/Markdown.
@@ -64,7 +68,7 @@ Ngôn ngữ khác (Ruby, PHP, Shell, Haskell, ...): **không** trích xuất imp
 ### CLI
 
 ```text
-codebase-stats [PATH] [OPTIONS]
+codebase-stats [PATH]... [OPTIONS]
   -o, --output <FILE>      File report (mặc định: codebase-stats.html / .json / .md / .csv / .sarif)
       --format <FMT>       html (mặc định) | json | text (ra stdout) | md | csv | sarif
       --no-open            Không tự mở browser
@@ -76,13 +80,21 @@ codebase-stats [PATH] [OPTIONS]
       --diff <BASELINE>    So với JSON report trước đó và hiển thị delta
       --fail-on <RULE>     Thoát 1 khi rule kích hoạt (vd cycles>0; lặp lại được)
       --exclude <PATTERN>  Loại trừ đường dẫn theo mẫu (lặp lại được)
+      --github <SPEC>      Quét thêm repo GitHub (owner/repo, URL, git@...) — lặp lại được
+      --github-user <USER> Quét mọi repo của user GitHub này
+      --skip-forks         Bỏ qua fork (chỉ dùng với --github-user)
+      --skip-archived      Bỏ qua repo archived (chỉ dùng với --github-user)
+      --github-limit <N>   Quét tối đa N repo của user (chỉ dùng với --github-user)
+      --list-repos         Chỉ liệt kê repo của user rồi thoát (cần --github-user)
+      --clone-dir <DIR>    Thư mục chứa bản clone tạm (mặc định: .tmp/codebase-stats-clones)
+      --keep-clones        Giữ lại bản clone sau khi quét
   -h, --help               Hiện trợ giúp
   -V, --version            Hiện phiên bản
 ```
 
 ## Hướng tiếp theo
 
-Đã làm ở 0.8.0: quét song song, xuất CSV/SARIF, treemap + lọc/sắp xếp bảng HTML, hygiene mở rộng (generated/minified/BOM/thư mục rỗng/va chạm hoa thường). Các mục 0.7.0 trở xuống cũng đã xong.
+Đã làm ở 0.9.0: quét nhiều repo/folder cùng lúc, nguồn GitHub (`--github`/`--github-user`). Các mục 0.8.0 trở xuống cũng đã xong.
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
