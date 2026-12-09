@@ -8,6 +8,7 @@
 pub mod analysis;
 pub mod cli;
 pub mod collect;
+pub mod config;
 pub mod format;
 pub mod languages;
 pub mod report;
