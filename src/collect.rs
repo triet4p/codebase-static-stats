@@ -76,6 +76,82 @@ pub struct ScanReport {
     pub errors: Vec<String>,
 }
 
+/// One scanned repository inside a multi-repo run.
+#[derive(Debug)]
+pub struct RepoScan {
+    pub label: String,
+    pub source: String,
+    pub report: ScanReport,
+}
+
+/// A repo input that could not be obtained (e.g. clone failure).
+/// The run continues with the remaining repos; failures are listed
+/// in every report format.
+#[derive(Debug, Clone)]
+pub struct RepoFailure {
+    pub label: String,
+    pub source: String,
+    pub error: String,
+}
+
+/// Result of scanning several repos/folders in one run.
+#[derive(Debug)]
+pub struct MultiReport {
+    pub repos: Vec<RepoScan>,
+    pub failures: Vec<RepoFailure>,
+}
+
+/// Synthetic combined report for cross-repo totals/overview only:
+/// file paths prefixed with the repo label, `top_dir` set to the
+/// label. Per-repo analysis (imports, clones, git) stays in each
+/// `RepoScan`; never resolve imports on the merged file list.
+pub fn merged_report(multi: &MultiReport) -> ScanReport {
+    let mut files = Vec::new();
+    let mut dependencies = Vec::new();
+    let mut own_packages: Vec<String> = Vec::new();
+    let mut empty_dirs = Vec::new();
+    let mut errors = Vec::new();
+    let (mut skipped_binary, mut skipped_large, mut skipped_invalid_utf8) = (0, 0, 0);
+    for repo in &multi.repos {
+        let r = &repo.report;
+        skipped_binary += r.skipped_binary;
+        skipped_large += r.skipped_large;
+        skipped_invalid_utf8 += r.skipped_invalid_utf8;
+        for f in &r.files {
+            let mut f = f.clone();
+            f.rel_path = format!("{}/{}", repo.label, f.rel_path);
+            f.top_dir = repo.label.clone();
+            files.push(f);
+        }
+        dependencies.extend(r.dependencies.iter().cloned());
+        for p in &r.own_packages {
+            if !own_packages.contains(p) {
+                own_packages.push(p.clone());
+            }
+        }
+        for d in &r.empty_dirs {
+            empty_dirs.push(format!("{}/{}", repo.label, d));
+        }
+        for e in &r.errors {
+            errors.push(format!("{}: {e}", repo.label));
+        }
+    }
+    files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    empty_dirs.sort();
+    ScanReport {
+        root: PathBuf::from("(multiple repositories)"),
+        files,
+        skipped_binary,
+        skipped_large,
+        skipped_invalid_utf8,
+        dependencies,
+        own_packages,
+        empty_dirs,
+        git: None,
+        errors,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
     pub include_hidden: bool,

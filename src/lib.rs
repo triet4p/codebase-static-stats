@@ -10,5 +10,6 @@ pub mod cli;
 pub mod collect;
 pub mod config;
 pub mod format;
+pub mod github;
 pub mod languages;
 pub mod report;

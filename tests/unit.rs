@@ -4,6 +4,8 @@ mod aggregate;
 mod cli;
 #[path = "unit/analysis/clones.rs"]
 mod clones;
+#[path = "unit/collect.rs"]
+mod collect;
 #[path = "unit/config.rs"]
 mod config;
 #[path = "unit/analysis/diff.rs"]
@@ -12,6 +14,8 @@ mod diff;
 mod format;
 #[path = "unit/analysis/git.rs"]
 mod git;
+#[path = "unit/github.rs"]
+mod github;
 #[path = "unit/analysis/imports.rs"]
 mod imports;
 #[path = "unit/languages.rs"]
