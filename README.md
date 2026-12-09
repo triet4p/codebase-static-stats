@@ -1,6 +1,6 @@
 # codebase-stats
 
-CLI Rust thống kê tĩnh codebase: LOC theo ngôn ngữ, tín hiệu sức khỏe code, và report HTML tự mở trên trình duyệt. Không cần server — một file HTML tự chứa (inline CSS, không JS, không asset ngoài).
+CLI Rust thống kê tĩnh codebase: LOC theo ngôn ngữ, tín hiệu sức khỏe code, và report HTML tự mở trên trình duyệt. Không cần server — một file HTML tự chứa (inline CSS/JS tối thiểu cho tab và chuyển theme, không asset ngoài) theo phong cách Databricks: sidebar dạng tab, theme sáng/tối/system, biểu đồ theo hue riêng từng ngôn ngữ.
 
 ## Cài đặt / chạy
 
@@ -11,7 +11,7 @@ cargo build --release
 ./target/release/codebase-stats path/to/repo --format json -o stats.json
 ```
 
-## Tính năng 0.1.0
+## Tính năng
 
 - **Theo ngôn ngữ**: số file, code / comment / blank / total lines, bytes, share — nhận diện theo extension + tên file đặc biệt (`Dockerfile`, `Makefile`, `CMakeLists.txt`, …), tách comment theo cú pháp từng ngôn ngữ (line + block).
 - **Theo thư mục gốc + extension**: gom nhóm top-level directory và đuôi file phổ biến.
@@ -21,6 +21,11 @@ cargo build --release
 - **Health signals**: file rỗng, file ≥ 1000 code lines, thiếu trailing newline, tổng số dòng > 120 ký tự.
 - **Duplicate files**: nhóm file giống hệt từng byte (hash + size), tính bytes lãng phí.
 - **Thời gian**: file sửa gần nhất / cũ nhất (UTC).
+- **Test vs production (0.2.0)**: tỷ lệ test code toàn repo và theo ngôn ngữ; file test nhận diện theo thư mục (`tests/`, `__tests__/`, ...) và tên (`test_*`, `*_test.*`, `*.test.*`, `*.spec.*`).
+- **Functions (0.2.0)**: đếm hàm, độ dài hàm (trung bình/trung vị/tối đa, histogram, hàm dài nhất) bằng heuristic theo từ khóa từng ngôn ngữ (kèm arrow-function và khai báo kiểu C).
+- **EOL/indent hygiene (0.2.0)**: file CRLF/LF/lẫn EOL, file indent bằng tab hay space; file không phải UTF-8 được đếm riêng khỏi binary.
+- **Dependencies (0.2.0)**: inventory từ `Cargo.toml`, `package.json`, `go.mod`, `requirements.txt`, `pyproject.toml` — tách theo hệ sinh thái và loại dependency, không ghi phiên bản.
+- **HTML dạng tab (0.2.0)**: Overview / Languages / Structure / Functions & tests / Hygiene / Dependencies / Files trong một file, chuyển theme System/Light/Dark ngay trên trang.
 - Tôn trọng `.gitignore` (và `.git/info/exclude`, global gitignore), bỏ qua file binary (chứa NUL / không phải UTF-8) và file quá lớn. File report tự ghi không bao giờ được tính lại vào chính nó.
 
 ### CLI
@@ -38,25 +43,24 @@ codebase-stats [PATH] [OPTIONS]
   -V, --version            Hiện phiên bản
 ```
 
-## Đề xuất tính năng "static" cho các bản sau
+## Hướng tiếp theo
 
-Đã làm ở 0.1.0: các mục ở trên.
+Đã làm ở 0.2.0: tỷ lệ test/code, đếm và độ dài hàm, EOL/indent hygiene, dependency inventory.
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
 | Tính năng | Ý tưởng | Ghi chú |
 |---|---|---|
-| Đếm hàm / độ dài hàm | Regex theo ngôn ngữ (`fn`, `func`, `def`, …), histogram độ dài hàm | Ước lượng, rẻ; rủi ro false-positive trong string/comment |
-| Tỷ lệ test/code | Nhận diện file test theo tên/thư mục (`test_*`, `*_test.*`, `tests/`) rồi tính LOC test vs prod theo ngôn ngữ | Heuristic theo convention từng hệ sinh thái |
-| Quét secrets | Mẫu regex cho API key / private key / mật khẩu hard-code | Chỉ là tín hiệu, không thay thế secret scanner chuyên dụng |
 | Thống kê git | Số commit, contributors, churn theo file/thư mục qua `git log` | Phong phú nhất nhưng phụ thuộc repo git; nên làm optional |
-| Clone detection nhẹ | Hash từng khối N dòng (shingle) thay vì cả file | Phát hiện copy-paste từng đoạn, không chỉ trùng nguyên file |
-| Dependency inventory | Đọc `Cargo.toml`, `package.json`, `requirements.txt`, `go.mod`… liệt kê deps + số lượng | Mỗi hệ một bộ parse tối thiểu |
-| Import/coupling | Đếm import theo module nội bộ, vẽ cặp phụ thuộc mạnh nhất | Cần hiểu quy tắc import từng ngôn ngữ |
-| Encoding & EOL | File lẫn CRLF/LF, file không UTF-8, mixed tabs/spaces | Thống kê rẻ từ bytes thô |
+| Clone detection theo khối | Hash từng khối N dòng (shingle) thay vì cả file | Phát hiện copy-paste từng đoạn, không chỉ trùng nguyên file |
+| Import/coupling | Đếm import theo module nội bộ, cặp phụ thuộc mạnh nhất | Cần hiểu quy tắc import từng ngôn ngữ |
+| Quét secrets | Mẫu cho API key / private key hard-code | Chỉ là tín hiệu yếu, không thay thế secret scanner chuyên dụng |
+| Độ phức tạp ước lượng | Đếm từ khóa rẽ nhánh theo hàm | Cần parser để chính xác; bản heuristic phải gắn nhãn rõ |
+| `--diff`/baseline cho CI | So hai lần quét, fail khi marker tăng hoặc xuất hiện file quá khổ | Biến report thành gate dùng trong CI |
 
 ## Giới hạn đã biết
 
+- Đếm hàm (span từ điểm bắt đầu hàm này tới trước điểm bắt đầu hàm kế tiếp) và phân loại test file đều là heuristic theo convention: tên hàm trong string/comment có thể bị đếm thừa, file đặt tên lệch convention có thể bị xếp sai nhóm.
 - Đếm comment là heuristic theo dòng (tiền tố comment của từng ngôn ngữ), không phân tích string literal: một chuỗi chứa `//` có thể bị đếm lệch. Đủ dùng cho thống kê tổng quan, không dùng để kết luận chính xác từng file.
 - File > 5 MB mặc định bị bỏ qua (đổi bằng `--max-file-size`).
 - Symlink không được đi theo.
@@ -64,7 +68,10 @@ Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không
 ## Phát triển
 
 ```bash
-cargo test   # unit tests (đếm dòng, comment, format) + integration test CLI
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace   # unit (tests/unit/ mirror src/) + e2e CLI trên fixture tree
+python <tester-skill-dir>/check_repo.py all --root .
 ```
 
-Cấu trúc: `src/main.rs` (CLI + mở browser), `src/scan.rs` (duyệt cây + tổng hợp), `src/lang.rs` (nhận diện ngôn ngữ), `src/html.rs` (report HTML), `src/plain.rs` (text/JSON), `src/format.rs` (size/ngày tháng/escape).
+Cấu trúc thư mục, quy tắc code/test/git và lệnh kiểm tra chuẩn: xem `AGENTS.md`. Tóm tắt: `src/lib.rs` + `src/main.rs` mỏng; `cli.rs` (args/browser), `scan.rs` (duyệt cây), `text.rs` (đếm dòng/hàm/EOL), `aggregate.rs` (tổng hợp), `manifest.rs` (dependencies), `lang.rs` + `lang_test.rs` (ngôn ngữ/test-file), `report/` (`text.rs`, `json.rs`, `html/` gồm `theme.css`, `charts.rs`, `sections.rs`).
