@@ -2,6 +2,20 @@
 
 Mọi thay đổi đáng chú ý của project được ghi vào đây, theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-09
+
+### Added
+
+- `--diff <baseline.json>`: so lần quét với JSON report trước đó — delta tổng số, markers từng loại, clone pairs, file/package cycles, file và hàm dài nhất, code theo ngôn ngữ, churn hotspots. Hiển thị ở thẻ Diff vs baseline (Overview) và Code change by language (Languages) trong HTML, cuối text report, trường `diff` trong JSON, và mục Diff vs baseline trong Markdown.
+- `--fail-on <RULE>` (lặp lại): rule ngưỡng trên metric hiện tại (`cycles>0`, `markers>100`, `max_file_code>1000`, ...) hoặc rule tăng/giảm cần baseline (`markers_increased`, `code_decreased`, ...). Rule kích hoạt thì report vẫn được ghi, in `fail-on: ...` ra stderr và thoát 1; rule không hợp lệ hoặc rule đặc biệt thiếu baseline thoát 2.
+- Định dạng `--format md`: bản tóm tắt Markdown cho PR comment (totals, languages, tests/functions, hygiene, git hotspots, clones, coupling, cross-check, largest files, diff khi có).
+- Config file `.codebase-stats.toml` (tự tìm ở thư mục quét, hoặc `--config <FILE>`): `exclude`/`exclude_languages`, mặc định `format`/`top`/`max_file_size`/`hidden`/`no_gitignore`/`no_open`/`no_git`/`git_since`, `fail_on`, và `baseline` trong `[diff]`. CLI ghi đè config; parser viết tay không thêm dependency.
+- `--exclude <PATTERN>` trên CLI (lặp lại): tên trần khớp mọi component, `a/b` là prefix, `*` là wildcard.
+
+### Changed
+
+- `ScanOptions` nhận thêm `exclude_paths`/`exclude_languages`; các renderer nhận thêm tham số diff tùy chọn.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

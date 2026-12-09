@@ -31,6 +31,10 @@ cargo build --release
 - **Hoạt động theo ngày (0.5.0)**: từ `git log --numstat` gom theo ngày UTC — commits, dòng thêm/xoá, net, churn, file chạm tới, tác giả, và dòng thêm trong file mới (commit đầu chạm file); xem tab History (biểu đồ + bảng) hoặc `git.daily` trong JSON.
 - **Coupling theo package (0.5.0)**: package = thư mục manifest gần nhất (`Cargo.toml`/`package.json`/`go.mod`/`pyproject.toml`), không có thì thư mục top-level; cạnh nội bộ tách intra-package vs inter-package, kèm Ca/Ce/instability từng package, cặp package mạnh nhất, hai chiều và cycles ở mức package.
 - **Đối chiếu khai báo vs import (0.5.0)**: với cargo/npm/pip/go, dependency đã khai báo mà không import nào khớp được báo là unused, import ngoài chưa khai báo báo là missing (heuristic — macro/build script/types/CLI/qualified path vẫn có thể dùng dep mà không có `use` trực tiếp; import của chính package trong cây được bỏ qua).
+- **Diff vs baseline (0.6.0)**: `--diff <baseline.json>` so lần quét hiện tại với một JSON report đã sinh trước đó — delta của tổng số (files/lines/code/blank/comment/bytes), markers từng loại, clone pairs, file/package cycles, file/hàm dài nhất, code theo ngôn ngữ và churn của hotspots. Hiển thị ở Overview + tab Languages (HTML), cuối text report, `diff` trong JSON và mục riêng trong Markdown. Nên sinh baseline và lần chạy hiện tại với cùng `--top` vì clones/hotspots trong JSON bị giới hạn theo `--top`.
+- **Fail-on gates (0.6.0)**: `--fail-on <RULE>` (lặp lại được) — rule số dạng `<metric><op><số>` với metric `files|lines|code|blank|comment|bytes|markers|clones|cycles|package_cycles|max_file_code|max_function_len` và op `>|>=|<|<=|==|!=` (vd `cycles>0`, `markers>100`, `max_file_code>1000`), hoặc rule đặc biệt không tham số `markers_increased|code_increased|code_decreased|cycles_increased|clones_increased` (cần baseline). Rule kích hoạt → in `fail-on: ...` ra stderr và exit code 1 (report vẫn được ghi); rule/số sai hoặc rule đặc biệt thiếu baseline → exit 2.
+- **Markdown summary (0.6.0)**: `--format md` xuất bản tóm tắt Markdown (bảng totals/languages, tests/functions, hotspots, coupling, cross-check, diff khi có) để dán vào PR comment.
+- **Config file (0.6.0)**: `.codebase-stats.toml` ở thư mục được quét (hoặc `--config <FILE>`) với các khóa `exclude`, `exclude_languages`, `format`, `top`, `max_file_size`, `hidden`, `no_gitignore`, `no_open`, `no_git`, `git_since`, `fail_on`, và `baseline` trong mục `[diff]` (đường dẫn tương đối tính từ thư mục chứa config). CLI ghi đè config (flag boolean trên CLI chỉ bật thêm, không tắt được bằng config). Cũng có `--exclude <PATTERN>` lặp lại trên CLI: tên trần khớp mọi component đường dẫn, `a/b` là prefix, `*` là wildcard.
 - **HTML dạng tab (0.2.0)**: Overview / Languages / Structure / History / Functions & tests / Hygiene / Dependencies / Files trong một file, chuyển theme System/Light/Dark ngay trên trang.
 - Tôn trọng `.gitignore` (và `.git/info/exclude`, global gitignore), bỏ qua file binary (chứa NUL / không phải UTF-8) và file quá lớn. File report tự ghi không bao giờ được tính lại vào chính nó.
 
@@ -52,20 +56,24 @@ Ngôn ngữ khác (Ruby, PHP, Shell, Haskell, ...): **không** trích xuất imp
 
 ```text
 codebase-stats [PATH] [OPTIONS]
-  -o, --output <FILE>      File report (mặc định: codebase-stats.html / .json)
-      --format <FMT>       html (mặc định) | json | text (ra stdout)
+  -o, --output <FILE>      File report (mặc định: codebase-stats.html / .json / .md)
+      --format <FMT>       html (mặc định) | json | text (ra stdout) | md (Markdown)
       --no-open            Không tự mở browser
       --hidden             Bao gồm file/thư mục ẩn
       --no-gitignore       Bỏ qua .gitignore khi duyệt cây thư mục
       --max-file-size <S>  Bỏ qua file lớn hơn S (vd 5MB, 500KB, 1048576)
       --top <N>            Số dòng trong các bảng top (mặc định: 20)
+      --config <FILE>      File cấu hình (mặc định: <PATH>/.codebase-stats.toml nếu có)
+      --diff <BASELINE>    So với JSON report trước đó và hiển thị delta
+      --fail-on <RULE>     Thoát 1 khi rule kích hoạt (vd cycles>0; lặp lại được)
+      --exclude <PATTERN>  Loại trừ đường dẫn theo mẫu (lặp lại được)
   -h, --help               Hiện trợ giúp
   -V, --version            Hiện phiên bản
 ```
 
 ## Hướng tiếp theo
 
-Đã làm ở 0.5.0: hoạt động git theo ngày (tab History), coupling theo package và đối chiếu declared-vs-imported (các mục 0.4.0/0.3.0/0.2.0 cũng đã xong).
+Đã làm ở 0.6.0: `--diff`/baseline + `--fail-on`, Markdown summary, config file (các mục 0.5.0/0.4.0/0.3.0/0.2.0 cũng đã xong).
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
@@ -73,7 +81,6 @@ Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không
 |---|---|---|
 | Quét secrets | Mẫu cho API key / private key hard-code | Chỉ là tín hiệu yếu, không thay thế secret scanner chuyên dụng |
 | Độ phức tạp ước lượng | Đếm từ khóa rẽ nhánh theo hàm | Cần parser để chính xác; bản heuristic phải gắn nhãn rõ |
-| `--diff`/baseline cho CI | So hai lần quét, fail khi marker tăng hoặc xuất hiện file quá khổ | Biến report thành gate dùng trong CI |
 
 ## Giới hạn đã biết
 
