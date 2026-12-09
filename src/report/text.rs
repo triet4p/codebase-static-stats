@@ -1,10 +1,11 @@
 //! Plain-text report for stdout.
 
 use crate::aggregate::{
-    by_language, dependencies_by_ecosystem, duplicates, eol_stats, function_stats,
+    by_language, dependencies_by_ecosystem, duplicates, eol_stats, function_stats, git_hotspots,
     longest_functions, test_ratio, totals,
 };
-use crate::format::{human_bytes, num, pct};
+use crate::clone::clone_pairs;
+use crate::format::{fmt_time, human_bytes, num, pct};
 use crate::scan::ScanReport;
 
 pub fn render_text(report: &ScanReport) -> String {
@@ -96,6 +97,50 @@ pub fn render_text(report: &ScanReport) -> String {
                 .map(|d| format!("{} ({})", d.name, d.kind))
                 .collect();
             s.push_str(&format!("  {eco}: {}\n", list.join(", ")));
+        }
+        s.push('\n');
+    }
+
+    if let Some(git) = &report.git {
+        s.push_str("Git history\n");
+        s.push_str(&format!(
+            "  Commits: {} (last 30d {}, last 90d {})  Contributors: {}\n",
+            num(git.commits as u64),
+            num(git.recent_30d as u64),
+            num(git.recent_90d as u64),
+            num(git.contributors.len() as u64)
+        ));
+        let top: Vec<String> = git
+            .contributors
+            .iter()
+            .take(10)
+            .map(|(n, c)| format!("{n} ({c})"))
+            .collect();
+        s.push_str(&format!("  Top contributors: {}\n", top.join(", ")));
+        let hotspots = git_hotspots(files, git, 10);
+        if !hotspots.is_empty() {
+            s.push_str("  Hotspots (churn x size)\n");
+            for h in &hotspots {
+                s.push_str(&format!(
+                    "    {}  churn {} · {} commits · {} code lines · last {}\n",
+                    h.path,
+                    num(h.churn),
+                    num(h.commits as u64),
+                    num(h.code as u64),
+                    fmt_time(std::time::UNIX_EPOCH + std::time::Duration::from_secs(h.last_ts))
+                ));
+            }
+        }
+        s.push('\n');
+    }
+    let pairs = clone_pairs(files, 10);
+    if !pairs.is_empty() {
+        s.push_str("Clone blocks\n");
+        for p in &pairs {
+            s.push_str(&format!(
+                "  {} <-> {}: {} shared blocks (~{} lines duplicated, {:.0}% containment)\n",
+                p.file_a, p.file_b, p.shared_shingles, p.est_lines, p.containment_pct
+            ));
         }
         s.push('\n');
     }

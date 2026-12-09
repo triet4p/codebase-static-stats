@@ -1,8 +1,9 @@
 //! JSON report (hand-escaped, no serde dependency).
 
 use crate::aggregate::{
-    by_language, eol_stats, function_stats, longest_functions, test_ratio, totals,
+    by_language, eol_stats, function_stats, git_hotspots, longest_functions, test_ratio, totals,
 };
+use crate::clone::clone_pairs;
 use crate::format::json_escape as jesc;
 use crate::scan::{ScanReport, MARKERS};
 
@@ -103,6 +104,49 @@ pub fn render_json(report: &ScanReport, top_n: usize) -> String {
             jesc(&d.ecosystem),
             jesc(&d.name),
             jesc(&d.kind)
+        ));
+    }
+    s.push_str("],\n");
+
+    match &report.git {
+        Some(git) => {
+            s.push_str(&format!(
+                "  \"git\": {{\"commits\": {}, \"recent_30d\": {}, \"recent_90d\": {}, \"contributors\": [",
+                git.commits, git.recent_30d, git.recent_90d
+            ));
+            for (i, (name, count)) in git.contributors.iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!(
+                    "{{\"name\": \"{}\", \"commits\": {}}}",
+                    jesc(name),
+                    count
+                ));
+            }
+            s.push_str("], \"hotspots\": [");
+            for (i, h) in git_hotspots(files, git, top_n).iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!(
+                    "{{\"path\": \"{}\", \"churn\": {}, \"additions\": {}, \"deletions\": {}, \"commits\": {}, \"code_lines\": {}, \"last_commit_ts\": {}, \"score\": {}}}",
+                    jesc(&h.path), h.churn, h.additions, h.deletions, h.commits, h.code,
+                    h.last_ts, h.score
+                ));
+            }
+            s.push_str("]},");
+        }
+        None => s.push_str("  \"git\": null,"),
+    }
+    s.push_str("\n  \"clones\": [");
+    for (i, p) in clone_pairs(files, top_n).iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"file_a\": \"{}\", \"file_b\": \"{}\", \"shared_shingles\": {}, \"containment_pct\": {:.1}, \"est_lines\": {}}}",
+            jesc(&p.file_a), jesc(&p.file_b), p.shared_shingles, p.containment_pct, p.est_lines
         ));
     }
     s.push_str("],\n");

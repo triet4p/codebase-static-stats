@@ -123,17 +123,25 @@ pub fn overview(ctx: &Ctx) -> String {
         esc(&ctx.report.root.display().to_string()),
         num(lines as u64)
     ));
-    s.push_str(&cards(&[
-        (&num(files.len() as u64), "Files scanned"),
-        (&num(code as u64), "Code lines"),
-        (
-            &format!("{:.1}%", ratio.test_share_pct()),
-            "Test share of code",
-        ),
-        (&num(fns.total as u64), "Functions detected"),
-        (&num(ctx.report.dependencies.len() as u64), "Dependencies"),
-        (&num(markers as u64), "TODO/FIXME markers"),
-    ]));
+    let n_files = num(files.len() as u64);
+    let n_code = num(code as u64);
+    let test_share = format!("{:.1}%", ratio.test_share_pct());
+    let n_fns = num(fns.total as u64);
+    let n_deps = num(ctx.report.dependencies.len() as u64);
+    let n_markers = num(markers as u64);
+    let commits_str = ctx.report.git.as_ref().map(|g| num(g.commits as u64));
+    let mut card_items: Vec<(&str, &str)> = vec![
+        (&n_files, "Files scanned"),
+        (&n_code, "Code lines"),
+        (&test_share, "Test share of code"),
+        (&n_fns, "Functions detected"),
+        (&n_deps, "Dependencies"),
+        (&n_markers, "TODO/FIXME markers"),
+    ];
+    if let Some(c) = &commits_str {
+        card_items.push((c.as_str(), "Git commits"));
+    }
+    s.push_str(&cards(&card_items));
     let parts = lang_donut_parts(ctx, 8);
     let legend_parts: Vec<(String, String, u16)> = parts
         .iter()
@@ -522,6 +530,89 @@ pub fn hygiene(ctx: &Ctx) -> String {
             table(&["Copies", "Each", "Count", "Wasted"], &rows)
         }
     };
+    {
+        let (git_desc, git_inner) = match &ctx.report.git {
+            Some(git) => {
+                let desc = format!(
+                    "{} commits · {} contributors · last 30d: {} · last 90d: {} · ranked by churn × size.",
+                    num(git.commits as u64),
+                    num(git.contributors.len() as u64),
+                    num(git.recent_30d as u64),
+                    num(git.recent_90d as u64)
+                );
+                let hotspots = crate::aggregate::git_hotspots(files, git, ctx.top_n);
+                let inner = if hotspots.is_empty() {
+                    "<p class=\"dws-meta\">No tracked-file history in range.</p>".to_string()
+                } else {
+                    let rows: Vec<Vec<String>> = hotspots
+                        .iter()
+                        .map(|h| {
+                            vec![
+                                file_cell(&h.path),
+                                num(h.churn),
+                                num(h.commits as u64),
+                                num(h.code as u64),
+                                fmt_time(
+                                    std::time::UNIX_EPOCH
+                                        + std::time::Duration::from_secs(h.last_ts),
+                                ),
+                            ]
+                        })
+                        .collect();
+                    table(
+                        &[
+                            "File",
+                            "Churn",
+                            "Commits",
+                            "Code lines",
+                            "Last commit (UTC)",
+                        ],
+                        &rows,
+                    )
+                };
+                (desc, inner)
+            }
+            None => (
+                "Not a git repository (or --no-git was given).".to_string(),
+                "<div class=\"dws-status\">Git history skipped.</div>".to_string(),
+            ),
+        };
+        let pairs = crate::clone::clone_pairs(files, ctx.top_n);
+        let clone_inner = if pairs.is_empty() {
+            "<div class=\"dws-status dws-status--success\">No cloned blocks above threshold (5-line shingles, at least 2 shared, at least 10% containment).</div>".to_string()
+        } else {
+            let rows: Vec<Vec<String>> = pairs
+                .iter()
+                .map(|p| {
+                    vec![
+                        file_cell(&p.file_a),
+                        file_cell(&p.file_b),
+                        num(p.shared_shingles as u64),
+                        format!("{:.1}%", p.containment_pct),
+                        num(p.est_lines as u64),
+                    ]
+                })
+                .collect();
+            table(
+                &[
+                    "File A",
+                    "File B",
+                    "Shared blocks",
+                    "Containment",
+                    "Est. lines",
+                ],
+                &rows,
+            )
+        };
+        s.push_str("<div class=\"grid-2\">");
+        s.push_str(&card("Git hotspots", &git_desc, git_inner));
+        s.push_str(&card(
+            "Clone pairs",
+            "File pairs sharing normalized 5-line blocks.",
+            clone_inner,
+        ));
+        s.push_str("</div>");
+    }
     s.push_str(&card(
         "Duplicate files",
         "Byte-identical non-empty files and the space they waste.",
