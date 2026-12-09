@@ -3,9 +3,9 @@
 
 use crate::analysis::aggregate::{
     by_language, dependency_crosscheck, duplicates, eol_stats, function_stats, git_hotspots,
-    longest_functions, test_ratio, totals,
+    license_stats, longest_functions, most_complex_functions, test_ratio, totals,
 };
-use crate::analysis::clones::clone_pairs;
+use crate::analysis::clones::{clone_pairs, clone_pairs_type2};
 use crate::analysis::imports::build_graph;
 use crate::collect::ScanReport;
 use crate::format::{fmt_time, human_bytes, num, pct};
@@ -84,6 +84,18 @@ pub fn render_md(
         fns.avg_len,
         num(fns.max_len as u64)
     ));
+    s.push_str(&format!(
+        "- Complexity (est.): avg {:.1}, max {}, {} functions over 10\n",
+        fns.avg_complexity,
+        num(fns.max_complexity as u64),
+        num(fns.complex_over_10 as u64)
+    ));
+    s.push_str(&format!(
+        "- Documented: {} of {} functions; public/exported: {}\n",
+        num(fns.documented as u64),
+        num(fns.total as u64),
+        num(fns.public_total as u64)
+    ));
     for (file, name, line, len) in longest_functions(files, 5) {
         s.push_str(&format!(
             "- Longest: {} lines — `{}` ({}:{} )\n",
@@ -92,6 +104,42 @@ pub fn render_md(
             md_cell(&file),
             line
         ));
+    }
+    for (file, name, line, _len, cx) in most_complex_functions(files, 3) {
+        s.push_str(&format!(
+            "- Most complex: {} — `{}` ({}:{} )\n",
+            num(cx as u64),
+            md_cell(&name),
+            md_cell(&file),
+            line
+        ));
+    }
+    {
+        let gaps = crate::languages::test_gaps(files);
+        if !gaps.prod_without_test.is_empty() {
+            s.push_str(&format!(
+                "- Production files without a paired test ({}): {}\n",
+                num(gaps.prod_without_test.len() as u64),
+                gaps.prod_without_test
+                    .iter()
+                    .take(5)
+                    .map(|p| format!("`{}`", md_cell(p)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !gaps.tests_without_assert.is_empty() {
+            s.push_str(&format!(
+                "- Test files without assert/expect ({}): {}\n",
+                num(gaps.tests_without_assert.len() as u64),
+                gaps.tests_without_assert
+                    .iter()
+                    .take(5)
+                    .map(|p| format!("`{}`", md_cell(p)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
     }
     s.push('\n');
 
@@ -104,6 +152,14 @@ pub fn render_md(
         num(eol.tab_files as u64),
         num(eol.space_files as u64)
     ));
+    {
+        let lic = license_stats(files);
+        s.push_str(&format!(
+            "- License headers: {} of {} files\n",
+            num(lic.with_header as u64),
+            num(lic.total as u64)
+        ));
+    }
     let dup_groups = duplicates(files);
     s.push_str(&format!(
         "- Duplicate file groups: {}\n\n",
@@ -131,6 +187,30 @@ pub fn render_md(
                 ));
             }
         }
+        for m in crate::analysis::git::oldest_markers(git, 3) {
+            s.push_str(&format!(
+                "- Oldest marker `{}`:{} {} — {} days ({}, {})\n",
+                md_cell(&m.path),
+                m.line,
+                md_cell(&m.marker),
+                num(m.age_days),
+                md_cell(&m.author),
+                md_cell(&m.date)
+            ));
+        }
+        for o in crate::analysis::git::ownership_by_dir(files, git)
+            .iter()
+            .take(3)
+        {
+            s.push_str(&format!(
+                "- Ownership `{}`: {} commits, top {} ({:.0}%), bus factor {}\n",
+                md_cell(&o.dir),
+                num(o.commits as u64),
+                md_cell(&o.top_author),
+                o.top_share_pct,
+                num(o.bus_factor_50 as u64)
+            ));
+        }
         s.push('\n');
     }
 
@@ -148,6 +228,30 @@ pub fn render_md(
             ));
         }
         s.push('\n');
+    }
+    {
+        let type1_keys: std::collections::HashSet<(String, String)> = pairs
+            .iter()
+            .map(|p| (p.file_a.clone(), p.file_b.clone()))
+            .collect();
+        let type2_only: Vec<_> = clone_pairs_type2(files, 5)
+            .into_iter()
+            .filter(|p| !type1_keys.contains(&(p.file_a.clone(), p.file_b.clone())))
+            .collect();
+        if !type2_only.is_empty() {
+            s.push_str("## Clone blocks (renamed identifiers, type-2)\n\n");
+            for p in &type2_only {
+                s.push_str(&format!(
+                    "- `{}` <-> `{}`: {} shared blocks (~{} lines, {:.0}% containment)\n",
+                    md_cell(&p.file_a),
+                    md_cell(&p.file_b),
+                    num(p.shared_shingles as u64),
+                    num(p.est_lines as u64),
+                    p.containment_pct
+                ));
+            }
+            s.push('\n');
+        }
     }
 
     let graph = build_graph(files);

@@ -1,10 +1,11 @@
 //! JSON report (hand-escaped, no serde dependency).
 
 use crate::analysis::aggregate::{
-    by_language, dependency_crosscheck, eol_stats, function_stats, git_hotspots, longest_functions,
-    test_ratio, totals,
+    by_language, complexity_buckets, dependency_crosscheck, eol_stats, function_stats,
+    git_hotspots, license_stats, longest_functions, most_complex_functions, test_ratio,
+    top_public_files, totals,
 };
-use crate::analysis::clones::clone_pairs;
+use crate::analysis::clones::{clone_pairs, clone_pairs_type2};
 use crate::analysis::imports::build_graph;
 use crate::collect::{ScanReport, MARKERS};
 use crate::format::json_escape as jesc;
@@ -80,8 +81,8 @@ pub fn render_json(
         ratio.prod_files, ratio.test_files, ratio.prod_code, ratio.test_code, ratio.test_share_pct()
     ));
     s.push_str(&format!(
-        "  \"functions\": {{\"total\": {}, \"avg_len\": {:.1}, \"median_len\": {}, \"max_len\": {}, \"over_50\": {}, \"over_100\": {}, \"longest\": [",
-        fns.total, fns.avg_len, fns.median_len, fns.max_len, fns.over_50, fns.over_100
+        "  \"functions\": {{\"total\": {}, \"avg_len\": {:.1}, \"median_len\": {}, \"max_len\": {}, \"over_50\": {}, \"over_100\": {}, \"documented\": {}, \"public_total\": {}, \"avg_complexity\": {:.1}, \"max_complexity\": {}, \"complex_over_10\": {}, \"longest\": [",
+        fns.total, fns.avg_len, fns.median_len, fns.max_len, fns.over_50, fns.over_100, fns.documented, fns.public_total, fns.avg_complexity, fns.max_complexity, fns.complex_over_10
     ));
     for (i, (file, name, line, len)) in longest_functions(files, top_n).iter().enumerate() {
         if i > 0 {
@@ -96,10 +97,49 @@ pub fn render_json(
         ));
     }
     s.push_str(" ]},\n");
+    s.push_str("  \"most_complex\": [");
+    for (i, (file, name, line, len, cx)) in most_complex_functions(files, top_n).iter().enumerate()
+    {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"path\": \"{}\", \"name\": \"{}\", \"start_line\": {}, \"len_lines\": {}, \"complexity\": {}}}",
+            jesc(file),
+            jesc(name),
+            line,
+            len,
+            cx
+        ));
+    }
+    s.push_str("],\n  \"complexity_buckets\": [");
+    for (i, (label, c)) in complexity_buckets(files).iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"bucket\": \"{}\", \"count\": {}}}",
+            jesc(label),
+            c
+        ));
+    }
+    s.push_str("],\n  \"top_public_files\": [");
+    for (i, (path, c)) in top_public_files(files, top_n).iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"path\": \"{}\", \"public_functions\": {}}}",
+            jesc(path),
+            c
+        ));
+    }
+    s.push_str("],\n");
+    let lic = license_stats(files);
     s.push_str(&format!(
-        "  \"hygiene\": {{\"crlf_files\": {}, \"lf_files\": {}, \"mixed_files\": {}, \"tab_files\": {}, \"space_files\": {}, \"skipped_invalid_utf8\": {}}},\n",
+        "  \"hygiene\": {{\"crlf_files\": {}, \"lf_files\": {}, \"mixed_files\": {}, \"tab_files\": {}, \"space_files\": {}, \"skipped_invalid_utf8\": {}, \"license_files\": {}, \"license_total\": {}}},\n",
         eol.crlf_files, eol.lf_files, eol.mixed_files, eol.tab_files, eol.space_files,
-        report.skipped_invalid_utf8
+        report.skipped_invalid_utf8, lic.with_header, lic.total
     ));
     s.push_str("  \"dependencies\": [");
     for (i, d) in report.dependencies.iter().enumerate() {
@@ -139,6 +179,24 @@ pub fn render_json(
         ));
     }
     s.push_str("]},\n");
+    {
+        let gaps = crate::languages::test_gaps(files);
+        s.push_str("  \"test_gaps\": {\"prod_without_test\": [");
+        for (i, p) in gaps.prod_without_test.iter().take(top_n).enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("\"{}\"", jesc(p)));
+        }
+        s.push_str("], \"tests_without_assert\": [");
+        for (i, p) in gaps.tests_without_assert.iter().take(top_n).enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("\"{}\"", jesc(p)));
+        }
+        s.push_str("]},\n");
+    }
 
     match &report.git {
         Some(git) => {
@@ -177,6 +235,32 @@ pub fn render_json(
                     h.last_ts, h.score
                 ));
             }
+            s.push_str("], \"oldest_markers\": [");
+            for (i, m) in crate::analysis::git::oldest_markers(git, top_n)
+                .iter()
+                .enumerate()
+            {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!(
+                    "{{\"path\": \"{}\", \"line\": {}, \"marker\": \"{}\", \"author\": \"{}\", \"timestamp\": {}, \"date\": \"{}\", \"age_days\": {}}}",
+                    jesc(&m.path), m.line, jesc(&m.marker), jesc(&m.author), m.timestamp, jesc(&m.date), m.age_days
+                ));
+            }
+            s.push_str("], \"ownership\": [");
+            for (i, o) in crate::analysis::git::ownership_by_dir(files, git)
+                .iter()
+                .enumerate()
+            {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!(
+                    "{{\"dir\": \"{}\", \"tracked_files\": {}, \"commits\": {}, \"authors\": {}, \"top_author\": \"{}\", \"top_share_pct\": {:.1}, \"bus_factor_50\": {}}}",
+                    jesc(&o.dir), o.tracked_files, o.commits, o.authors, jesc(&o.top_author), o.top_share_pct, o.bus_factor_50
+                ));
+            }
             s.push_str("]},");
         }
         None => s.push_str("  \"git\": null,"),
@@ -190,6 +274,27 @@ pub fn render_json(
             "{{\"file_a\": \"{}\", \"file_b\": \"{}\", \"shared_shingles\": {}, \"containment_pct\": {:.1}, \"est_lines\": {}}}",
             jesc(&p.file_a), jesc(&p.file_b), p.shared_shingles, p.containment_pct, p.est_lines
         ));
+    }
+    s.push_str("],\n");
+    s.push_str("  \"clones_type2\": [");
+    {
+        let type1_keys: std::collections::HashSet<(String, String)> = clone_pairs(files, top_n)
+            .iter()
+            .map(|p| (p.file_a.clone(), p.file_b.clone()))
+            .collect();
+        let type2_only: Vec<_> = clone_pairs_type2(files, top_n)
+            .into_iter()
+            .filter(|p| !type1_keys.contains(&(p.file_a.clone(), p.file_b.clone())))
+            .collect();
+        for (i, p) in type2_only.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"file_a\": \"{}\", \"file_b\": \"{}\", \"shared_shingles\": {}, \"containment_pct\": {:.1}, \"est_lines\": {}}}",
+                jesc(&p.file_a), jesc(&p.file_b), p.shared_shingles, p.containment_pct, p.est_lines
+            ));
+        }
     }
     s.push_str("],\n");
 

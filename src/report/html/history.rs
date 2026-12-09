@@ -81,5 +81,61 @@ pub fn history(ctx: &Ctx) -> String {
             &rows,
         ),
     ));
+    let ownership = crate::analysis::git::ownership_by_dir(ctx.files(), git);
+    if !ownership.is_empty() {
+        let rows: Vec<Vec<String>> = ownership
+            .iter()
+            .map(|o| {
+                vec![
+                    esc(&o.dir),
+                    num(o.tracked_files as u64),
+                    num(o.commits as u64),
+                    num(o.authors as u64),
+                    esc(&o.top_author),
+                    format!("{:.1}%", o.top_share_pct),
+                    num(o.bus_factor_50 as u64),
+                ]
+            })
+            .collect();
+        s.push_str(&card(
+            "Ownership & bus factor by directory",
+            "From per-file author commit counts in git history. Bus factor (50%) = authors needed, largest first, to reach half of a directory's commits; 1 means a single point of risk.",
+            table(
+                &[
+                    "Directory",
+                    "Tracked files",
+                    "Commits",
+                    "Authors",
+                    "Top author",
+                    "Top share",
+                    "Bus factor (50%)",
+                ],
+                &rows,
+            ),
+        ));
+    }
+    let oldest = crate::analysis::git::oldest_markers(git, ctx.top_n);
+    if !oldest.is_empty() {
+        let rows: Vec<Vec<String>> = oldest
+            .iter()
+            .map(|m| {
+                vec![
+                    format!("<span class=\"mono\">{}:{}</span>", esc(&m.path), m.line),
+                    esc(&m.marker),
+                    format!("{} days", num(m.age_days)),
+                    esc(&m.author),
+                    esc(&m.date),
+                ]
+            })
+            .collect();
+        s.push_str(&card(
+            "Oldest TODO/FIXME markers (git blame)",
+            "Last commit touching each marker line; age measured back from the newest commit in the parsed history.",
+            table(
+                &["Location", "Marker", "Age", "Author", "Last touched (UTC)"],
+                &rows,
+            ),
+        ));
+    }
     s
 }

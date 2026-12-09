@@ -2,9 +2,10 @@
 
 use crate::analysis::aggregate::{
     by_language, dependencies_by_ecosystem, dependency_crosscheck, duplicates, eol_stats,
-    function_stats, git_hotspots, longest_functions, test_ratio, totals,
+    function_stats, git_hotspots, license_stats, longest_functions, most_complex_functions,
+    test_ratio, totals,
 };
-use crate::analysis::clones::clone_pairs;
+use crate::analysis::clones::{clone_pairs, clone_pairs_type2};
 use crate::analysis::imports::build_graph;
 use crate::collect::ScanReport;
 use crate::format::{fmt_time, human_bytes, num, pct};
@@ -67,6 +68,31 @@ pub fn render_text(
         num(ratio.test_code as u64),
         ratio.test_share_pct()
     ));
+    {
+        let gaps = crate::languages::test_gaps(files);
+        if !gaps.prod_without_test.is_empty() || !gaps.tests_without_assert.is_empty() {
+            s.push_str("Test gaps (static heuristic)\n");
+            if !gaps.prod_without_test.is_empty() {
+                s.push_str(&format!(
+                    "  Production files without a paired test file ({}):\n",
+                    num(gaps.prod_without_test.len() as u64)
+                ));
+                for p in gaps.prod_without_test.iter().take(10) {
+                    s.push_str(&format!("    {p}\n"));
+                }
+            }
+            if !gaps.tests_without_assert.is_empty() {
+                s.push_str(&format!(
+                    "  Test files without any assert/expect line ({}):\n",
+                    num(gaps.tests_without_assert.len() as u64)
+                ));
+                for p in gaps.tests_without_assert.iter().take(10) {
+                    s.push_str(&format!("    {p}\n"));
+                }
+            }
+            s.push('\n');
+        }
+    }
     s.push_str("Functions\n");
     s.push_str(&format!(
         "  Total: {}  Avg: {:.1} lines  Median: {}  Max: {}  Over 50: {}  Over 100: {}\n",
@@ -77,9 +103,26 @@ pub fn render_text(
         num(fns.over_50 as u64),
         num(fns.over_100 as u64)
     ));
+    s.push_str(&format!(
+        "  Complexity (est): avg {:.1}  Max: {}  Over 10: {}\n",
+        fns.avg_complexity,
+        num(fns.max_complexity as u64),
+        num(fns.complex_over_10 as u64)
+    ));
+    s.push_str(&format!(
+        "  Documented: {} of {}  Public/exported: {}\n",
+        num(fns.documented as u64),
+        num(fns.total as u64),
+        num(fns.public_total as u64)
+    ));
     for (file, name, line, len) in longest_functions(files, 10) {
         s.push_str(&format!(
             "    {len} lines  {file} ({name} at line {line})\n"
+        ));
+    }
+    for (file, name, line, len, cx) in most_complex_functions(files, 5) {
+        s.push_str(&format!(
+            "    complexity {cx}  {len} lines  {file} ({name} at line {line})\n"
         ));
     }
     s.push_str(&format!(
@@ -89,6 +132,12 @@ pub fn render_text(
         num(eol.mixed_files as u64),
         num(eol.tab_files as u64),
         num(eol.space_files as u64)
+    ));
+    let lic = license_stats(files);
+    s.push_str(&format!(
+        "License headers: {} of {} files\n\n",
+        num(lic.with_header as u64),
+        num(lic.total as u64)
     ));
     if !report.dependencies.is_empty() {
         s.push_str(&format!(
@@ -154,6 +203,35 @@ pub fn render_text(
                 ));
             }
         }
+        let oldest = crate::analysis::git::oldest_markers(git, 5);
+        if !oldest.is_empty() {
+            s.push_str("  Oldest markers (git blame)\n");
+            for m in &oldest {
+                s.push_str(&format!(
+                    "    {}:{} {} · {} days · {} · {}\n",
+                    m.path,
+                    m.line,
+                    m.marker,
+                    num(m.age_days),
+                    m.author,
+                    m.date
+                ));
+            }
+        }
+        let ownership = crate::analysis::git::ownership_by_dir(files, git);
+        if !ownership.is_empty() {
+            s.push_str("  Ownership by directory (bus factor 50%)\n");
+            for o in ownership.iter().take(5) {
+                s.push_str(&format!(
+                    "    {}: {} commits, top {} ({:.0}%), bus factor {}\n",
+                    o.dir,
+                    num(o.commits as u64),
+                    o.top_author,
+                    o.top_share_pct,
+                    num(o.bus_factor_50 as u64)
+                ));
+            }
+        }
         if !git.daily.is_empty() {
             s.push_str("  Daily activity (latest 14 active days, UTC):\n");
             for d in git.daily.iter().rev().take(14) {
@@ -187,6 +265,26 @@ pub fn render_text(
             ));
         }
         s.push('\n');
+    }
+    {
+        let type1_keys: std::collections::HashSet<(String, String)> = pairs
+            .iter()
+            .map(|p| (p.file_a.clone(), p.file_b.clone()))
+            .collect();
+        let type2_only: Vec<_> = clone_pairs_type2(files, 10)
+            .into_iter()
+            .filter(|p| !type1_keys.contains(&(p.file_a.clone(), p.file_b.clone())))
+            .collect();
+        if !type2_only.is_empty() {
+            s.push_str("Clone blocks (renamed identifiers, type-2)\n");
+            for p in &type2_only {
+                s.push_str(&format!(
+                    "  {} <-> {}: {} shared blocks (~{} lines duplicated, {:.0}% containment)\n",
+                    p.file_a, p.file_b, p.shared_shingles, p.est_lines, p.containment_pct
+                ));
+            }
+            s.push('\n');
+        }
     }
 
     {

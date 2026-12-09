@@ -81,7 +81,7 @@ pub(super) fn file_cell(path: &str) -> String {
     format!("<span class=\"mono\">{}</span>", esc(path))
 }
 
-fn dot(hue: u16) -> String {
+pub(super) fn dot(hue: u16) -> String {
     format!(
         "<span class=\"dot\" style=\"background:{}\"></span>",
         charts::hsl(hue)
@@ -395,117 +395,6 @@ pub fn structure(ctx: &Ctx) -> String {
     s
 }
 
-pub fn functions_tests(ctx: &Ctx) -> String {
-    let ratio = ctx.ratio();
-    let fns = ctx.fns();
-    let mut s = String::from("<h2 class=\"dws-section-title\">Functions &amp; tests</h2><p class=\"panel-desc\">Test files are matched by directory (`tests/`, `__tests__/`, ...) and naming (`test_*`, `*_test.*`, `*.test.*`, `*.spec.*`) conventions. Function spans run from one detected function start to just before the next — an approximation, see README.</p>");
-    s.push_str(&cards(&[
-        (
-            &format!("{:.1}%", ratio.test_share_pct()),
-            "Test share of code",
-        ),
-        (&num(ratio.test_code as u64), "Test code lines"),
-        (&num(ratio.prod_code as u64), "Production code lines"),
-        (&num(fns.total as u64), "Functions detected"),
-        (&format!("{:.1}", fns.avg_len), "Avg function lines"),
-        (&num(fns.median_len as u64), "Median function lines"),
-    ]));
-    let rows: Vec<Vec<String>> = ctx
-        .langs
-        .iter()
-        .filter(|l| l.test_files > 0 || l.test_code > 0)
-        .map(|l| {
-            let prod = l.code - l.test_code;
-            vec![
-                format!("{}{}", dot(ctx.hue(&l.name)), esc(&l.name)),
-                num(l.test_files as u64),
-                num(l.test_code as u64),
-                num(prod as u64),
-                pct(l.test_code as u64, l.code.max(1) as u64),
-            ]
-        })
-        .collect();
-    let lens: Vec<u32> = ctx
-        .files()
-        .iter()
-        .flat_map(|f| f.functions.iter().map(|x| x.len_lines))
-        .collect();
-    let buckets: [(&str, u32); 5] = [
-        (
-            "1–10 lines",
-            lens.iter().filter(|&&x| x <= 10).count() as u32,
-        ),
-        (
-            "11–25 lines",
-            lens.iter().filter(|&&x| (11..=25).contains(&x)).count() as u32,
-        ),
-        (
-            "26–50 lines",
-            lens.iter().filter(|&&x| (26..=50).contains(&x)).count() as u32,
-        ),
-        (
-            "51–100 lines",
-            lens.iter().filter(|&&x| (51..=100).contains(&x)).count() as u32,
-        ),
-        (
-            "> 100 lines",
-            lens.iter().filter(|&&x| x > 100).count() as u32,
-        ),
-    ];
-    let mx = buckets.iter().map(|(_, c)| *c).max().unwrap_or(0).max(1) as f64;
-    let hist: String = buckets
-        .iter()
-        .enumerate()
-        .map(|(i, (label, c))| {
-            charts::bar_row(
-                label,
-                &num(*c as u64),
-                *c as f64 / mx,
-                (160 + i as u16 * 53) % 360,
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("");
-    let long_rows: Vec<Vec<String>> =
-        crate::analysis::aggregate::longest_functions(ctx.files(), ctx.top_n)
-            .iter()
-            .map(|(file, name, line, len)| {
-                vec![
-                    format!("<span class=\"mono\">{}:{}</span>", esc(file), line),
-                    esc(name),
-                    format!("{} lines", num(*len as u64)),
-                ]
-            })
-            .collect();
-    s.push_str("<div class=\"grid-2\">");
-    s.push_str(&card(
-        "Test vs production by language",
-        "Only languages with test files are listed.",
-        table(
-            &[
-                "Language",
-                "Test files",
-                "Test code",
-                "Prod code",
-                "Test share",
-            ],
-            &rows,
-        ),
-    ));
-    s.push_str(&card(
-        "Function length distribution",
-        "Detected function spans bucketed by length.",
-        hist,
-    ));
-    s.push_str("</div>");
-    s.push_str(&card(
-        "Longest functions",
-        "Heuristic detection (keyword-led declarations, arrow assignments, C-style declarations).",
-        table(&["Location", "Function", "Span"], &long_rows),
-    ));
-    s
-}
-
 pub fn hygiene(ctx: &Ctx) -> String {
     let files = ctx.files();
     let eol = ctx.eol();
@@ -696,6 +585,40 @@ pub fn hygiene(ctx: &Ctx) -> String {
                 &rows,
             )
         };
+        let type1_keys: std::collections::HashSet<(String, String)> = pairs
+            .iter()
+            .map(|p| (p.file_a.clone(), p.file_b.clone()))
+            .collect();
+        let type2_only: Vec<_> = crate::analysis::clones::clone_pairs_type2(files, ctx.top_n)
+            .into_iter()
+            .filter(|p| !type1_keys.contains(&(p.file_a.clone(), p.file_b.clone())))
+            .collect();
+        let type2_inner = if type2_only.is_empty() {
+            "<div class=\"dws-status dws-status--success\">No additional renamed-identifier clone pairs beyond exact matches.</div>".to_string()
+        } else {
+            let rows: Vec<Vec<String>> = type2_only
+                .iter()
+                .map(|p| {
+                    vec![
+                        file_cell(&p.file_a),
+                        file_cell(&p.file_b),
+                        num(p.shared_shingles as u64),
+                        format!("{:.1}%", p.containment_pct),
+                        num(p.est_lines as u64),
+                    ]
+                })
+                .collect();
+            table(
+                &[
+                    "File A",
+                    "File B",
+                    "Shared blocks",
+                    "Containment",
+                    "Est. lines",
+                ],
+                &rows,
+            )
+        };
         s.push_str("<div class=\"grid-2\">");
         s.push_str(&card("Git hotspots", &git_desc, git_inner));
         s.push_str(&card(
@@ -704,11 +627,31 @@ pub fn hygiene(ctx: &Ctx) -> String {
             clone_inner,
         ));
         s.push_str("</div>");
+        s.push_str(&card(
+            "Clone pairs (renamed identifiers)",
+            "Type-2 clones: identifiers, literals and numbers replaced by placeholders before shingling; only pairs not already found exactly are listed.",
+            type2_inner,
+        ));
     }
     s.push_str(&card(
         "Duplicate files",
         "Byte-identical non-empty files and the space they waste.",
         dup_inner,
+    ));
+    let lic = crate::analysis::aggregate::license_stats(files);
+    s.push_str(&card(
+        "License headers",
+        "Files whose first non-blank lines mention copyright, license or SPDX.",
+        format!(
+            "<p class=\"dws-meta\">{} of {} files ({:.1}%) carry a license header.</p>",
+            num(lic.with_header as u64),
+            num(lic.total as u64),
+            if lic.total > 0 {
+                lic.with_header as f64 / lic.total as f64 * 100.0
+            } else {
+                0.0
+            }
+        ),
     ));
     s
 }
