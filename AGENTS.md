@@ -9,8 +9,9 @@ Cargo.toml                 # manifest crate (lib + bin cùng tên)
 src/
   lib.rs                   # khai báo module công khai; không chứa logic
   main.rs                  # entry point mỏng: gọi cli::run(), map ExitCode
-  cli.rs                   # adapter CLI: parse args, usage, mở browser theo OS
-  collect.rs               # thu thập nguồn: duyệt cây (ignore crate), đọc file, FileStat/ScanReport
+  cli.rs                   # adapter CLI: parse args, usage, config/diff/fail-on wiring, mở browser theo OS
+  config.rs                # parse .codebase-stats.toml (subset tay, không thêm TOML dependency)
+  collect.rs               # thu thập nguồn: duyệt cây (ignore crate), đọc file, FileStat/ScanReport, exclude từ config/CLI
   languages.rs             # LangDef, bảng ngôn ngữ (extension, comment, fn keyword), phân loại test file
   format.rs                # human_bytes/num/fmt_time, escape HTML/JSON, pct (dùng chung)
   analysis/                # phân tích theo năng lực nghiệp vụ
@@ -25,9 +26,11 @@ src/
     clones.rs              # clone detection theo khối: shingle 5 dòng chuẩn hoá + containment
     aggregate.rs           # tổng hợp: by_language/dir/extension, duplicates, buckets, git hotspots,
                            #   test-ratio, functions, eol hygiene, dependencies, unused/missing deps cross-check
+    diff.rs                # baseline JSON (parser tay cho JSON tự sinh) + snapshot/diff + fail-on rules
   report/                  # xuất kết quả (presentation)
     mod.rs                 # điều phối render theo format
     text.rs                # report stdout
+    md.rs                  # report Markdown (tóm tắt cho PR comment)
     json.rs                # report JSON (tự escape, không serde)
     html/
       mod.rs               # vỏ trang: shell/sidebar tabs, assembly các section
@@ -40,7 +43,7 @@ tests/
   unit.rs                  # harness khai báo các module test mirror
   unit/
     cli.rs  format.rs  languages.rs
-    analysis/              # mirror src/analysis/: lines, manifest, imports, git, clones, aggregate
+    analysis/              # mirror src/analysis/: lines, manifest, imports, packages, git, clones, aggregate, diff
   scan_cli.rs              # e2e: chạy binary thật trên fixture tree trong repo
 .github/workflows/ci.yml   # change-validation: fmt + clippy -D warnings + cargo test
 docs/                      # tài liệu thiết kế (đây là nơi các quyết định lớn được ghi)
@@ -60,8 +63,8 @@ Ba tầng, đặt tại narrowest stage bao được hành vi thật:
 
 | Tầng | Vị trí | Nội dung | Chạy khi |
 |---|---|---|---|
-| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest, parse git log + daily aggregation, clone shingle/containment, import extraction/resolve/cycles/package coupling, unused/missing deps cross-check, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
-| E2E | `tests/scan_cli.rs` | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML output, gitignore, trùng lặp, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
+| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest + own package name, parse git log + daily, clone shingle/containment, import extraction/resolve/cycles/package coupling, unused/missing deps cross-check, config parse, baseline/diff/fail-on, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
+| E2E | `tests/scan_cli.rs` | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML/Markdown output, gitignore, trùng lặp, git repo thật + dated commits, --diff/--fail-on exit code, config file, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
 | UI contract | `node <skill>/scripts/check-ui-contract.mjs <theme>` khi sửa CSS | Kiểm tra token/contract của theme HTML | Khi sửa `report/html/theme.rs` |
 
 Lệnh chuẩn (cũng là CI gate):
