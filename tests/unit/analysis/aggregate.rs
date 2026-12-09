@@ -1,4 +1,6 @@
-use codebase_stats::analysis::aggregate::{eol_stats, function_stats, test_ratio};
+use codebase_stats::analysis::aggregate::{
+    eol_stats, function_stats, license_stats, most_complex_functions, test_ratio, top_public_files,
+};
 use codebase_stats::analysis::lines::FnSpan;
 use codebase_stats::collect::FileStat;
 
@@ -27,6 +29,9 @@ fn file(rel: &str, is_test: bool, code: u32) -> FileStat {
         space_lines: 0,
         clone_shingles: Vec::new(),
         clone_lines: 0,
+        clone_shingles_type2: Vec::new(),
+        asserts: 0,
+        has_license: false,
         imports: Vec::new(),
     }
 }
@@ -54,23 +59,50 @@ fn summarizes_function_lengths() {
             name: "x".into(),
             start_line: 1,
             len_lines: 10,
+            complexity: 1,
+            has_doc: true,
+            is_public: true,
         },
         FnSpan {
             name: "y".into(),
             start_line: 12,
             len_lines: 60,
+            complexity: 12,
+            has_doc: false,
+            is_public: false,
         },
         FnSpan {
             name: "z".into(),
             start_line: 80,
             len_lines: 120,
+            complexity: 3,
+            has_doc: false,
+            is_public: true,
         },
     ];
-    let s = function_stats(&[a]);
+    let s = function_stats(&[a.clone()]);
     assert_eq!(s.total, 3);
     assert_eq!(s.median_len, 60);
     assert_eq!(s.max_len, 120);
     assert_eq!((s.over_50, s.over_100), (2, 1));
+    assert_eq!(s.documented, 1);
+    assert_eq!(s.public_total, 2);
+    assert_eq!(s.max_complexity, 12);
+    assert_eq!(s.complex_over_10, 1);
+    assert!((s.avg_complexity - 16.0 / 3.0).abs() < 0.01);
+    let complex = most_complex_functions(&[a.clone()], 5);
+    assert_eq!(complex[0].1, "y");
+    assert_eq!(complex[0].4, 12);
+    assert_eq!(top_public_files(&[a], 5), [("a.rs".to_string(), 2)]);
+}
+
+#[test]
+fn counts_license_headers() {
+    let mut a = file("a.rs", false, 10);
+    a.has_license = true;
+    let b = file("b.rs", false, 10);
+    let s = license_stats(&[a, b]);
+    assert_eq!((s.with_header, s.total), (1, 2));
 }
 
 #[test]

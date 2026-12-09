@@ -28,6 +28,9 @@ fn file(rel: &str, lang: &str, imports: &[&str]) -> FileStat {
         space_lines: 0,
         clone_shingles: Vec::new(),
         clone_lines: 0,
+        clone_shingles_type2: Vec::new(),
+        asserts: 0,
+        has_license: false,
         imports: imports.iter().map(|s| s.to_string()).collect(),
     }
 }

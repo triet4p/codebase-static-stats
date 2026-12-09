@@ -3,7 +3,7 @@
 
 use crate::analysis::clones::shingles;
 use crate::analysis::imports::extract_imports;
-use crate::analysis::lines::{analyze_text, normalized_lines, FnSpan};
+use crate::analysis::lines::{analyze_text, normalized_lines, normalized_lines_type2, FnSpan};
 use crate::analysis::manifest::{own_package_name, parse_manifest, Dep};
 use crate::languages::is_test_file;
 use crate::languages::{detect, extension_of};
@@ -41,6 +41,9 @@ pub struct FileStat {
     pub space_lines: u32,
     pub clone_shingles: Vec<u64>,
     pub clone_lines: u32,
+    pub clone_shingles_type2: Vec<u64>,
+    pub asserts: u32,
+    pub has_license: bool,
     pub imports: Vec<String>,
 }
 
@@ -266,6 +269,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
         let norm = normalized_lines(&content, def);
         let clone_lines = norm.len() as u32;
         let clone_shingles = shingles(&norm);
+        let clone_shingles_type2 = shingles(&normalized_lines_type2(&content, def));
         let imports = extract_imports(&content, def);
         report.dependencies.extend(parse_manifest(path, &content));
         if let Some(name) = own_package_name(path, &content) {
@@ -298,11 +302,20 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
             space_lines: st.space_lines,
             clone_shingles,
             clone_lines,
+            clone_shingles_type2,
+            asserts: st.asserts,
+            has_license: st.has_license,
             imports,
         });
     }
     if opts.use_git {
-        report.git = crate::analysis::git::collect(root, opts.git_since.as_deref());
+        let blame_paths: Vec<String> = report
+            .files
+            .iter()
+            .filter(|f| f.marker_total() > 0)
+            .map(|f| f.rel_path.clone())
+            .collect();
+        report.git = crate::analysis::git::collect(root, opts.git_since.as_deref(), &blame_paths);
     }
     report.files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     report.dependencies.sort_by(|a, b| {

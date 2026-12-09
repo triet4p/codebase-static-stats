@@ -1,5 +1,5 @@
 use codebase_stats::analysis::clones::{clone_pairs, shingles};
-use codebase_stats::analysis::lines::normalized_lines;
+use codebase_stats::analysis::lines::{normalized_lines, normalized_lines_type2};
 use codebase_stats::collect::FileStat;
 use codebase_stats::languages::detect;
 use std::path::Path;
@@ -30,6 +30,9 @@ fn file(rel: &str, norm: &[&str]) -> FileStat {
         space_lines: 0,
         clone_shingles: shingles(&owned),
         clone_lines: norm.len() as u32,
+        clone_shingles_type2: Vec::new(),
+        asserts: 0,
+        has_license: false,
         imports: Vec::new(),
     }
 }
@@ -78,4 +81,26 @@ fn finds_shared_block_between_two_files_only() {
     assert_eq!(pairs[0].shared_shingles, 3);
     assert_eq!(pairs[0].est_lines, 7);
     assert!(pairs[0].containment_pct > 50.0);
+}
+
+#[test]
+fn type2_pairs_match_renamed_copies() {
+    let a_src = "let alpha = compute(first_value);\nlet beta = process(alpha, 10);\nlet gamma = finish(beta);\nlet delta = report(gamma);\nlet epsilon = total(delta);\nlet zeta = done(epsilon);\n";
+    let b_src = "let one = calculate(second_value);\nlet two = handle(one, 99);\nlet three = complete(two);\nlet four = emit(three);\nlet five = aggregate(four);\nlet six = conclude(five);\n";
+    let na = normalized_lines(a_src, detect(Path::new("a.rs")));
+    let nb = normalized_lines(b_src, detect(Path::new("b.rs")));
+    let ra: Vec<&str> = na.iter().map(|s| s.as_str()).collect();
+    let rb: Vec<&str> = nb.iter().map(|s| s.as_str()).collect();
+    let mut fa = file("a.rs", &ra);
+    let mut fb = file("b.rs", &rb);
+    fa.clone_shingles_type2 = shingles(&normalized_lines_type2(a_src, detect(Path::new("a.rs"))));
+    fb.clone_shingles_type2 = shingles(&normalized_lines_type2(b_src, detect(Path::new("b.rs"))));
+    let files = vec![fa, fb];
+    assert!(clone_pairs(&files, 10).is_empty());
+    let pairs = codebase_stats::analysis::clones::clone_pairs_type2(&files, 10);
+    assert_eq!(pairs.len(), 1);
+    assert_eq!(
+        (pairs[0].file_a.as_str(), pairs[0].file_b.as_str()),
+        ("a.rs", "b.rs")
+    );
 }

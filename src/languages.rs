@@ -1,6 +1,7 @@
 //! Language detection by extension / special filename, plus the comment
 //! syntax needed to split lines into code / blank / comment.
 
+use crate::collect::FileStat;
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,4 +250,125 @@ pub fn is_test_file(rel_path: &str) -> bool {
         || stem.ends_with(".test")
         || stem.ends_with("_spec")
         || stem.ends_with(".spec")
+}
+#[derive(Debug, Default, Clone)]
+pub struct TestGaps {
+    /// Production files with no conventionally paired test file.
+    pub prod_without_test: Vec<String>,
+    /// Test files containing no assert/expect line.
+    pub tests_without_assert: Vec<String>,
+}
+
+const NON_CODE_LANGS: [&str; 12] = [
+    "Other",
+    "Text",
+    "Lockfile",
+    "Markdown",
+    "JSON",
+    "TOML",
+    "YAML",
+    "XML",
+    "CSV",
+    "Dockerfile",
+    "Makefile",
+    "Config",
+];
+
+fn stem_core(path: &str) -> String {
+    let base = path.rsplit('/').next().unwrap_or(path);
+    let mut stem = base;
+    if let Some(s) = stem.strip_suffix(".d.ts") {
+        stem = s;
+    } else if let Some(pos) = stem.rfind('.') {
+        stem = &stem[..pos];
+    }
+    // CamelCase suffixes (FooTest) before lowercasing, so words like
+    // "latest" are not mangled.
+    if let Some(s) = stem.strip_suffix("Test") {
+        if !s.is_empty() {
+            stem = s;
+        }
+    } else if let Some(s) = stem.strip_suffix("Spec") {
+        if !s.is_empty() {
+            stem = s;
+        }
+    }
+    let mut s = stem.to_ascii_lowercase();
+    for suf in ["_test", "-test", ".test", "_spec", "-spec", ".spec"] {
+        if let Some(x) = s.strip_suffix(suf) {
+            if !x.is_empty() {
+                s = x.to_string();
+                break;
+            }
+        }
+    }
+    for pre in ["tests_", "tests-", "test_", "test-", "spec_"] {
+        if let Some(x) = s.strip_prefix(pre) {
+            if !x.is_empty() {
+                s = x.to_string();
+                break;
+            }
+        }
+    }
+    s.chars().filter(|c| c.is_ascii_alphanumeric()).collect()
+}
+
+fn parent_rest(path: &str, is_test: bool) -> String {
+    let parent = match path.rfind('/') {
+        Some(i) => &path[..i],
+        None => "",
+    };
+    let mut segs: Vec<&str> = parent.split('/').filter(|s| !s.is_empty()).collect();
+    if !segs.is_empty() {
+        let first = segs[0];
+        let drop = if is_test {
+            matches!(
+                first,
+                "tests" | "test" | "__tests__" | "spec" | "specs" | "src" | "lib"
+            )
+        } else {
+            matches!(first, "src" | "lib" | "source" | "app")
+        };
+        if drop {
+            segs.remove(0);
+        }
+        // Mirror layouts (tests/unit/<mod>/) pair with src/<mod>/.
+        if is_test && segs.first() == Some(&"unit") {
+            segs.remove(0);
+        }
+    }
+    segs.join("/")
+}
+
+/// Static test-coverage gaps: production files whose core module name
+/// has no paired test file (same core name and matching parent path
+/// modulo a leading src/tests-style segment), and test files with no
+/// assert/expect line. Entrypoint-style files (`main`, `index`, `mod`,
+/// `__init__` stripped to `init`, `lib`) are not expected to pair.
+pub fn test_gaps(files: &[FileStat]) -> TestGaps {
+    let mut gaps = TestGaps::default();
+    let mut test_keys: std::collections::HashSet<(String, String)> =
+        std::collections::HashSet::new();
+    for f in files.iter().filter(|f| f.is_test) {
+        if f.asserts == 0 {
+            gaps.tests_without_assert.push(f.rel_path.clone());
+        }
+        test_keys.insert((stem_core(&f.rel_path), parent_rest(&f.rel_path, true)));
+    }
+    for f in files.iter().filter(|f| !f.is_test) {
+        if NON_CODE_LANGS.contains(&f.lang.as_str()) {
+            continue;
+        }
+        let core = stem_core(&f.rel_path);
+        if core.is_empty() || matches!(core.as_str(), "main" | "index" | "mod" | "init" | "lib") {
+            continue;
+        }
+        let key = (core, parent_rest(&f.rel_path, false));
+        if !test_keys.contains(&key) {
+            gaps.prod_without_test.push(f.rel_path.clone());
+        }
+    }
+    gaps.prod_without_test.sort();
+    gaps.tests_without_assert.sort();
+    gaps
 }

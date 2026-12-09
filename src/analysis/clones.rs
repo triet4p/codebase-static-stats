@@ -49,9 +49,24 @@ pub struct ClonePair {
 }
 
 pub fn clone_pairs(files: &[FileStat], top_n: usize) -> Vec<ClonePair> {
+    clone_pairs_with(files, top_n, |f| &f.clone_shingles)
+}
+
+/// Type-2 pairs: same engine over identifier/literal-normalized
+/// shingles, so renamed copies match. Pairs may overlap type-1 pairs;
+/// reports usually show only pairs not already found exactly.
+pub fn clone_pairs_type2(files: &[FileStat], top_n: usize) -> Vec<ClonePair> {
+    clone_pairs_with(files, top_n, |f| &f.clone_shingles_type2)
+}
+
+fn clone_pairs_with(
+    files: &[FileStat],
+    top_n: usize,
+    get_shingles: fn(&FileStat) -> &Vec<u64>,
+) -> Vec<ClonePair> {
     let mut index: HashMap<u64, Vec<u32>> = HashMap::new();
     for (i, f) in files.iter().enumerate() {
-        for &h in &f.clone_shingles {
+        for &h in get_shingles(f) {
             index.entry(h).or_default().push(i as u32);
         }
     }
@@ -73,7 +88,7 @@ pub fn clone_pairs(files: &[FileStat], top_n: usize) -> Vec<ClonePair> {
             continue;
         }
         let (fa, fb) = (&files[i as usize], &files[j as usize]);
-        let min_set = (fa.clone_shingles.len().min(fb.clone_shingles.len())) as f64;
+        let min_set = (get_shingles(fa).len().min(get_shingles(fb).len())) as f64;
         if min_set == 0.0 {
             continue;
         }

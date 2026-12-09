@@ -1,4 +1,4 @@
-use codebase_stats::analysis::lines::{analyze_text, TextStats};
+use codebase_stats::analysis::lines::{analyze_text, normalized_lines_type2, TextStats};
 use codebase_stats::collect::LONG_LINE_LIMIT;
 use codebase_stats::languages::detect;
 use std::path::Path;
@@ -87,4 +87,43 @@ fn counts_eol_styles_and_indent() {
     let mixed = count("a\r\nb\n\tc\n  d\n", "a.txt");
     assert_eq!((mixed.crlf_lines, mixed.lf_lines), (1, 3));
     assert_eq!((mixed.tab_lines, mixed.space_lines), (1, 1));
+}
+
+#[test]
+fn estimates_complexity_doc_and_public_api() {
+    let src = "/// Adds things.\npub fn add(a: i32, b: i32) -> i32 {\n    if a > b && b > 0 {\n        return a;\n    }\n    for i in 0..10 {\n        let _ = i;\n    }\n    a + b\n}\nfn helper(x: bool) -> i32 {\n    if x { 1 } else { 0 }\n}\n";
+    let st = count(src, "a.rs");
+    let add = st.functions.iter().find(|f| f.name == "add").unwrap();
+    assert!(add.has_doc);
+    assert!(add.is_public);
+    // Branches: if + && + for = 3, complexity = 1 + 3.
+    assert_eq!(add.complexity, 4);
+    let helper = st.functions.iter().find(|f| f.name == "helper").unwrap();
+    assert!(!helper.has_doc);
+    assert!(!helper.is_public);
+    assert_eq!(helper.complexity, 2);
+}
+
+#[test]
+fn counts_asserts_and_license_header() {
+    let st = count(
+        "// Copyright 2026 Example\n// SPDX-License-Identifier: MIT\nfn t() { assert_eq!(value, 1); }\n",
+        "a.rs",
+    );
+    assert!(st.has_license);
+    assert_eq!(st.asserts, 1);
+    let no = count("fn t() {}\n", "a.rs");
+    assert!(!no.has_license);
+    assert_eq!(no.asserts, 0);
+}
+
+#[test]
+fn type2_normalization_erases_renames_literals_and_numbers() {
+    let a = "let total = compute_value(alpha, 41);\nlet label = \"hello\";\nlet other = total + beta * 2;\n";
+    let b = "let sum = calculate_gamma(delta, 99);\nlet title = \"bye\";\nlet result = sum + epsilon * 7;\n";
+    let na = normalized_lines_type2(a, detect(Path::new("a.rs")));
+    let nb = normalized_lines_type2(b, detect(Path::new("b.rs")));
+    assert_eq!(na, nb);
+    assert!(na[0].contains("NUM") && !na[0].contains("compute_value"));
+    assert!(na[1].contains("STR"));
 }

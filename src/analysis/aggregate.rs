@@ -200,6 +200,11 @@ pub struct FunctionStats {
     pub max_len: u32,
     pub over_50: u32,
     pub over_100: u32,
+    pub documented: u32,
+    pub public_total: u32,
+    pub avg_complexity: f64,
+    pub max_complexity: u32,
+    pub complex_over_10: u32,
 }
 
 pub fn function_stats(files: &[FileStat]) -> FunctionStats {
@@ -213,6 +218,8 @@ pub fn function_stats(files: &[FileStat]) -> FunctionStats {
         return FunctionStats::default();
     }
     let sum: u64 = lens.iter().map(|&x| x as u64).sum();
+    let spans: Vec<_> = files.iter().flat_map(|f| f.functions.iter()).collect();
+    let complexity_sum: u64 = spans.iter().map(|s| s.complexity as u64).sum();
     FunctionStats {
         total,
         avg_len: sum as f64 / total as f64,
@@ -220,6 +227,11 @@ pub fn function_stats(files: &[FileStat]) -> FunctionStats {
         max_len: *lens.last().unwrap_or(&0),
         over_50: lens.iter().filter(|&&x| x > 50).count() as u32,
         over_100: lens.iter().filter(|&&x| x > 100).count() as u32,
+        documented: spans.iter().filter(|s| s.has_doc).count() as u32,
+        public_total: spans.iter().filter(|s| s.is_public).count() as u32,
+        avg_complexity: complexity_sum as f64 / total as f64,
+        max_complexity: spans.iter().map(|s| s.complexity).max().unwrap_or(0),
+        complex_over_10: spans.iter().filter(|s| s.complexity > 10).count() as u32,
     }
 }
 
@@ -241,6 +253,84 @@ pub fn longest_functions(files: &[FileStat], n: usize) -> Vec<(String, String, u
     all.sort_by_key(|x| std::cmp::Reverse(x.3));
     all.truncate(n);
     all
+}
+
+/// Most complex detected functions:
+/// (file, name, start_line, len_lines, complexity).
+pub fn most_complex_functions(
+    files: &[FileStat],
+    n: usize,
+) -> Vec<(String, String, u32, u32, u32)> {
+    let mut all: Vec<(String, String, u32, u32, u32)> = files
+        .iter()
+        .flat_map(|f| {
+            f.functions.iter().map(move |fn_| {
+                (
+                    f.rel_path.clone(),
+                    fn_.name.clone(),
+                    fn_.start_line,
+                    fn_.len_lines,
+                    fn_.complexity,
+                )
+            })
+        })
+        .collect();
+    all.sort_by(|a, b| {
+        b.4.cmp(&a.4)
+            .then_with(|| b.3.cmp(&a.3))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    all.truncate(n);
+    all
+}
+
+/// Complexity histogram buckets (label, count).
+pub fn complexity_buckets(files: &[FileStat]) -> Vec<(&'static str, u32)> {
+    let mut counts = [0u32; 5];
+    for f in files {
+        for s in &f.functions {
+            let i = match s.complexity {
+                0..=1 => 0,
+                2..=5 => 1,
+                6..=10 => 2,
+                11..=20 => 3,
+                _ => 4,
+            };
+            counts[i] += 1;
+        }
+    }
+    ["1", "2-5", "6-10", "11-20", ">20"]
+        .into_iter()
+        .zip(counts)
+        .collect()
+}
+
+/// Files with the most detected public/exported functions.
+pub fn top_public_files(files: &[FileStat], n: usize) -> Vec<(String, u32)> {
+    let mut v: Vec<(String, u32)> = files
+        .iter()
+        .filter_map(|f| {
+            let c = f.functions.iter().filter(|s| s.is_public).count() as u32;
+            (c > 0).then(|| (f.rel_path.clone(), c))
+        })
+        .collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    v.truncate(n);
+    v
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct LicenseStats {
+    pub with_header: u32,
+    pub total: u32,
+}
+
+/// Files whose first non-blank lines carry a license/copyright header.
+pub fn license_stats(files: &[FileStat]) -> LicenseStats {
+    LicenseStats {
+        with_header: files.iter().filter(|f| f.has_license).count() as u32,
+        total: files.len() as u32,
+    }
 }
 
 #[derive(Debug, Default, Clone)]
