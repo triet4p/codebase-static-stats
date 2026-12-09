@@ -17,7 +17,9 @@ src/
                            #   long lines, EOL (CRLF/LF), indent (tab/space), function spans
   scan.rs                  # duyệt cây (ignore crate), FileStat/ScanReport, đọc file
   manifest.rs              # parse dependency từ Cargo.toml/package.json/go.mod/requirements.txt
-  aggregate.rs             # tổng hợp: by_language/dir/extension, duplicates, buckets,
+  git.rs                   # chạy `git log --numstat`, parse churn/contributors/recent
+  clone.rs                 # clone detection theo khối: shingle 5 dòng chuẩn hoá + containment
+  aggregate.rs             # tổng hợp: by_language/dir/extension, duplicates, buckets, git hotspots,
                            #   test-ratio, functions, eol hygiene, dependencies
   report/
     mod.rs                 # điều phối render theo format
@@ -32,7 +34,7 @@ src/
 tests/
   unit.rs                  # harness khai báo các module test mirror
   unit/
-    cli.rs  format.rs  lang.rs  lang_test.rs  text.rs  scan.rs  manifest.rs  aggregate.rs
+    cli.rs  format.rs  lang.rs  lang_test.rs  text.rs  manifest.rs  aggregate.rs  git.rs  clone.rs
   scan_cli.rs              # e2e: chạy binary thật trên fixture tree trong repo
 .github/workflows/ci.yml   # change-validation: fmt + clippy -D warnings + cargo test
 docs/                      # tài liệu thiết kế (đây là nơi các quyết định lớn được ghi)
@@ -51,7 +53,7 @@ Ba tầng, đặt tại narrowest stage bao được hành vi thật:
 
 | Tầng | Vị trí | Nội dung | Chạy khi |
 |---|---|---|---|
-| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
+| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest, parse git log, clone shingle/containment, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
 | E2E | `tests/scan_cli.rs` | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML output, gitignore, trùng lặp, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
 | UI contract | `node <skill>/scripts/check-ui-contract.mjs <theme>` khi sửa CSS | Kiểm tra token/contract của theme HTML | Khi sửa `report/html/theme.rs` |
 
