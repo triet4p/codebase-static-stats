@@ -76,6 +76,11 @@ pub struct ScanOptions {
     pub max_file_size: u64,
     /// Absolute path of the report being written; never count it as input.
     pub exclude: Option<PathBuf>,
+    /// Relative path patterns (from config/CLI): a bare name matches
+    /// any path component, `a/b` matches that prefix, `*` is a wildcard.
+    pub exclude_paths: Vec<String>,
+    /// Language names to skip entirely (case-insensitive).
+    pub exclude_languages: Vec<String>,
     pub use_git: bool,
     pub git_since: Option<String>,
 }
@@ -87,6 +92,8 @@ impl Default for ScanOptions {
             respect_gitignore: true,
             max_file_size: DEFAULT_MAX_FILE_SIZE,
             exclude: None,
+            exclude_paths: Vec::new(),
+            exclude_languages: Vec::new(),
             use_git: true,
             git_since: None,
         }
@@ -101,6 +108,65 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
 
 fn is_binary(bytes: &[u8]) -> bool {
     bytes.iter().take(8192).any(|&b| b == 0)
+}
+
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star, mut retry) = (usize::MAX, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '*' || p[pi] == t[ti]) {
+            if p[pi] == '*' {
+                star = pi;
+                retry = ti;
+                pi += 1;
+                continue;
+            }
+            pi += 1;
+            ti += 1;
+        } else if star != usize::MAX {
+            pi = star + 1;
+            retry += 1;
+            ti = retry;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+fn excluded_path(rel: &str, patterns: &[String]) -> bool {
+    for raw in patterns {
+        let p = raw.trim().trim_start_matches("./").trim_end_matches('/');
+        if p.is_empty() {
+            continue;
+        }
+        if p.contains('*') {
+            if wildcard_match(p, rel) {
+                return true;
+            }
+            for (i, c) in rel.char_indices() {
+                if c == '/' && wildcard_match(p, &rel[i + 1..]) {
+                    return true;
+                }
+            }
+        } else if !p.contains('/') {
+            if rel.split('/').any(|component| component == p) {
+                return true;
+            }
+        } else if rel == p || rel.starts_with(&format!("{p}/")) {
+            return true;
+        }
+    }
+    false
+}
+
+fn excluded_language(lang: &str, patterns: &[String]) -> bool {
+    patterns.iter().any(|p| p.trim().eq_ignore_ascii_case(lang))
 }
 
 pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
@@ -146,6 +212,15 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
             if std::fs::canonicalize(path).ok().as_ref() == Some(ex) {
                 continue;
             }
+        }
+        let rel_early = path.strip_prefix(root).unwrap_or(path);
+        let rel_str_early = rel_early.to_string_lossy().replace('\\', "/");
+        if excluded_path(&rel_str_early, &opts.exclude_paths) {
+            continue;
+        }
+        let def_early = detect(path);
+        if excluded_language(def_early.name, &opts.exclude_languages) {
+            continue;
         }
         let meta = match entry.metadata() {
             Ok(m) => m,
