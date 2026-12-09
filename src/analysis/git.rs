@@ -2,7 +2,7 @@
 //! Parsing is a pure function of the log text so it is unit-testable
 //! without a repository.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
@@ -20,6 +20,33 @@ impl GitFile {
     }
 }
 
+/// Activity aggregated by UTC calendar day of the commit timestamp.
+#[derive(Debug, Default, Clone)]
+pub struct DailyStat {
+    pub date: String,
+    pub commits: u32,
+    pub additions: u64,
+    pub deletions: u64,
+    /// Distinct paths touched that day.
+    pub files: u32,
+    /// Distinct commit authors that day.
+    pub authors: u32,
+    /// Additions in the first commit (oldest first) touching each path
+    /// within the parsed history window.
+    pub new_file_additions: u64,
+}
+
+impl DailyStat {
+    pub fn net(&self) -> i64 {
+        self.additions as i64 - self.deletions as i64
+    }
+    pub fn churn(&self) -> u64 {
+        self.additions + self.deletions
+    }
+}
+
+type CommitRecord = (u64, String, Vec<(String, u64, u64)>);
+
 #[derive(Debug, Default, Clone)]
 pub struct GitReport {
     pub commits: u32,
@@ -27,6 +54,7 @@ pub struct GitReport {
     pub recent_30d: u32,
     pub recent_90d: u32,
     pub files: HashMap<String, GitFile>,
+    pub daily: Vec<DailyStat>,
 }
 
 const DAY: u64 = 86_400;
@@ -38,6 +66,7 @@ pub fn parse_git_log(text: &str) -> GitReport {
     let mut report = GitReport::default();
     let mut authors: HashMap<String, u32> = HashMap::new();
     let mut stamps: Vec<u64> = Vec::new();
+    let mut records: Vec<CommitRecord> = Vec::new();
 
     for record in text.split('\u{1e}') {
         let record = record.trim_start_matches('\n');
@@ -55,9 +84,10 @@ pub fn parse_git_log(text: &str) -> GitReport {
         let author = fields[1].trim().to_string();
         let ts: u64 = fields[2].trim().parse().unwrap_or(0);
         report.commits += 1;
-        *authors.entry(author).or_default() += 1;
+        *authors.entry(author.clone()).or_default() += 1;
         stamps.push(ts);
 
+        let mut touched: Vec<(String, u64, u64)> = Vec::new();
         for line in lines {
             if line.is_empty() {
                 continue;
@@ -67,12 +97,17 @@ pub fn parse_git_log(text: &str) -> GitReport {
             else {
                 continue;
             };
-            let entry = report.files.entry(normalize_path(path)).or_default();
+            let adds: u64 = adds.parse().unwrap_or(0);
+            let dels: u64 = dels.parse().unwrap_or(0);
+            let path = normalize_path(path);
+            let entry = report.files.entry(path.clone()).or_default();
             entry.commits += 1;
-            entry.additions += adds.parse::<u64>().unwrap_or(0);
-            entry.deletions += dels.parse::<u64>().unwrap_or(0);
+            entry.additions += adds;
+            entry.deletions += dels;
             entry.last_ts = entry.last_ts.max(ts);
+            touched.push((path, adds, dels));
         }
+        records.push((ts, author, touched));
     }
 
     if let Some(&max_ts) = stamps.iter().max() {
@@ -82,6 +117,52 @@ pub fn parse_git_log(text: &str) -> GitReport {
     let mut contributors: Vec<(String, u32)> = authors.into_iter().collect();
     contributors.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     report.contributors = contributors;
+
+    // Daily aggregation. Records arrive newest-first (git log order);
+    // iterate oldest-first so a path's first touch in the window is the
+    // chronologically earliest commit touching it.
+    let mut by_day: BTreeMap<String, DailyStat> = BTreeMap::new();
+    let mut files_by_day: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut authors_by_day: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut seen_files: HashSet<String> = HashSet::new();
+    for (ts, author, touched) in records.iter().rev() {
+        let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(*ts);
+        let date = crate::format::fmt_time(stamp)[..10].to_string();
+        let day = by_day.entry(date.clone()).or_insert_with(|| DailyStat {
+            date: date.clone(),
+            ..Default::default()
+        });
+        day.commits += 1;
+        authors_by_day
+            .entry(date.clone())
+            .or_default()
+            .insert(author.clone());
+        for (path, adds, dels) in touched {
+            day.additions += adds;
+            day.deletions += dels;
+            if !seen_files.contains(path) {
+                day.new_file_additions += adds;
+            }
+            files_by_day
+                .entry(date.clone())
+                .or_default()
+                .insert(path.clone());
+        }
+        for (path, _, _) in touched {
+            seen_files.insert(path.clone());
+        }
+    }
+    for day in by_day.values_mut() {
+        day.files = files_by_day
+            .get(&day.date)
+            .map(|s| s.len() as u32)
+            .unwrap_or(0);
+        day.authors = authors_by_day
+            .get(&day.date)
+            .map(|s| s.len() as u32)
+            .unwrap_or(0);
+    }
+    report.daily = by_day.into_values().collect();
     report
 }
 

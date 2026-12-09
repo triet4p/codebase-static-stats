@@ -49,3 +49,34 @@ fn empty_log_is_empty_report() {
     assert_eq!(r.commits, 0);
     assert!(r.files.is_empty() && r.contributors.is_empty());
 }
+
+#[test]
+fn aggregates_daily_activity_in_utc() {
+    // git log order is newest first. BASE is 2023-11-14 22:13 UTC, so
+    // BASE + 1h stays on the 14th and BASE + 2d + 1h lands on the 16th.
+    let log = format!(
+        "{}{}{}",
+        record(
+            "Bob",
+            BASE + 2 * DAY + 3600,
+            "1\t1\tsrc/main.rs\n7\t0\tsrc/new.rs\n"
+        ),
+        record("Alice", BASE + 3600, "3\t1\tsrc/main.rs\n"),
+        record("Alice", BASE, "10\t2\tsrc/main.rs\n5\t0\tsrc/lib.rs\n"),
+    );
+    let r = parse_git_log(&log);
+    assert_eq!(r.daily.len(), 2);
+    let d1 = &r.daily[0];
+    assert_eq!(d1.date, "2023-11-14");
+    assert_eq!((d1.commits, d1.additions, d1.deletions), (2, 18, 3));
+    assert_eq!((d1.net(), d1.churn()), (15, 21));
+    assert_eq!((d1.files, d1.authors), (2, 1));
+    // Oldest-first: main.rs (10) and lib.rs (5) first touched that day.
+    assert_eq!(d1.new_file_additions, 15);
+    let d2 = &r.daily[1];
+    assert_eq!(d2.date, "2023-11-16");
+    assert_eq!((d2.commits, d2.additions, d2.deletions), (1, 8, 1));
+    assert_eq!((d2.files, d2.authors), (2, 1));
+    // new.rs first touched on the 16th; main.rs was already seen.
+    assert_eq!(d2.new_file_additions, 7);
+}
