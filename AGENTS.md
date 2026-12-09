@@ -16,16 +16,16 @@ src/
   format.rs                # human_bytes/num/fmt_time, escape HTML/JSON, pct (dùng chung)
   analysis/                # phân tích theo năng lực nghiệp vụ
     mod.rs                 # nhóm module phân tích
-    lines.rs               # đếm dòng/comment/marker/long lines, EOL/indent, function spans, normalized lines
+    lines.rs               # đếm dòng/comment/marker/long lines, EOL/indent, function spans (+complexity/doc/public), asserts, license header, normalized lines + type2 (đổi tên vẫn trùng)
     manifest.rs            # dependency inventory từ Cargo.toml/package.json/go.mod/requirements.txt/pyproject.toml
     imports.rs             # import graph: trích xuất + resolve nội bộ + fan-in/out + cycles (SCC)
                            #   ngôn ngữ hỗ trợ: Rust, Python, JavaScript, TypeScript, Go, Java, C#, C, C++
     packages.rs            # package của file (manifest gần nhất/top-level), intra/inter-package coupling,
                            #   Ca/Ce/instability, package pairs/matrix/cycles
-    git.rs                 # chạy `git log --numstat`, parse churn/contributors/recent + daily activity theo ngày UTC
-    clones.rs              # clone detection theo khối: shingle 5 dòng chuẩn hoá + containment
-    aggregate.rs           # tổng hợp: by_language/dir/extension, duplicates, buckets, git hotspots,
-                           #   test-ratio, functions, eol hygiene, dependencies, unused/missing deps cross-check
+    git.rs                 # chạy `git log --numstat` + `git blame` (file có marker): churn/contributors/recent/daily, author theo file, tuổi marker
+    clones.rs              # clone detection theo khối: shingle 5 dòng chuẩn hoá (type1) + type2 (identifier/literal đã thay placeholder)
+    aggregate.rs           # tổng hợp: by_language/dir/extension, duplicates, buckets, git hotspots, oldest markers, ownership/bus-factor,
+                           #   test-ratio, test gaps, functions (+complexity/doc/public), license stats, eol hygiene, dependencies, unused/missing deps cross-check
     diff.rs                # baseline JSON (parser tay cho JSON tự sinh) + snapshot/diff + fail-on rules
   report/                  # xuất kết quả (presentation)
     mod.rs                 # điều phối render theo format
@@ -38,13 +38,15 @@ src/
       coupling.rs          # card Import coupling cho tab Structure (file + package level)
       history.rs           # tab History: biểu đồ + bảng hoạt động git theo ngày
       dependencies.rs      # tab Dependencies: inventory + cross-check declared-vs-imported
-      sections.rs          # các tab còn lại: overview, languages, structure, functions/tests, hygiene, files
+      functions.rs         # tab Functions & tests: complexity/doc/public API/test gaps
+      sections.rs          # các tab còn lại: overview, languages, structure, hygiene, files
 tests/
   unit.rs                  # harness khai báo các module test mirror
   unit/
     cli.rs  format.rs  languages.rs
     analysis/              # mirror src/analysis/: lines, manifest, imports, packages, git, clones, aggregate, diff
   scan_cli.rs              # e2e: chạy binary thật trên fixture tree trong repo
+  scan_quality.rs          # e2e: quality signals (complexity/type2/test-gaps/blame/ownership)
 .github/workflows/ci.yml   # change-validation: fmt + clippy -D warnings + cargo test
 docs/                      # tài liệu thiết kế (đây là nơi các quyết định lớn được ghi)
 ```
@@ -63,8 +65,8 @@ Ba tầng, đặt tại narrowest stage bao được hành vi thật:
 
 | Tầng | Vị trí | Nội dung | Chạy khi |
 |---|---|---|---|
-| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest + own package name, parse git log + daily, clone shingle/containment, import extraction/resolve/cycles/package coupling, unused/missing deps cross-check, config parse, baseline/diff/fail-on, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
-| E2E | `tests/scan_cli.rs` | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML/Markdown output, gitignore, trùng lặp, git repo thật + dated commits, --diff/--fail-on exit code, config file, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
+| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span + complexity/doc/public, asserts/license, EOL, parse manifest + own package name, parse git log/blame + daily, clone shingle/containment/type2, import extraction/resolve/cycles/package coupling, unused/missing deps cross-check, test gaps, ownership, config parse, baseline/diff/fail-on, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
+| E2E | `tests/scan_cli.rs` (+ `tests/scan_quality.rs`) | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML/Markdown output, gitignore, trùng lặp, git repo thật + dated commits, --diff/--fail-on exit code, config file, complexity/type2/test-gaps/blame, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
 | UI contract | `node <skill>/scripts/check-ui-contract.mjs <theme>` khi sửa CSS | Kiểm tra token/contract của theme HTML | Khi sửa `report/html/theme.rs` |
 
 Lệnh chuẩn (cũng là CI gate):
