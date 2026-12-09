@@ -1,8 +1,8 @@
 //! Plain-text report for stdout.
 
 use crate::analysis::aggregate::{
-    by_language, dependencies_by_ecosystem, duplicates, eol_stats, function_stats, git_hotspots,
-    longest_functions, test_ratio, totals,
+    by_language, dependencies_by_ecosystem, dependency_crosscheck, duplicates, eol_stats,
+    function_stats, git_hotspots, longest_functions, test_ratio, totals,
 };
 use crate::analysis::clones::clone_pairs;
 use crate::analysis::imports::build_graph;
@@ -99,6 +99,25 @@ pub fn render_text(report: &ScanReport) -> String {
                 .collect();
             s.push_str(&format!("  {eco}: {}\n", list.join(", ")));
         }
+        let cross = dependency_crosscheck(files, &report.dependencies, &report.own_packages);
+        if !cross.unused.is_empty() {
+            s.push_str(&format!(
+                "  Unused declared ({}; heuristic, may serve macros/build/types/CLIs/qualified paths):\n",
+                num(cross.unused.len() as u64)
+            ));
+            for d in cross.unused.iter().take(10) {
+                s.push_str(&format!("    {} {} ({})\n", d.ecosystem, d.name, d.kind));
+            }
+        }
+        if !cross.missing.is_empty() {
+            s.push_str(&format!(
+                "  Imported but not declared ({}):\n",
+                num(cross.missing.len() as u64)
+            ));
+            for d in cross.missing.iter().take(10) {
+                s.push_str(&format!("    {} {}\n", d.ecosystem, d.name));
+            }
+        }
         s.push('\n');
     }
 
@@ -129,6 +148,27 @@ pub fn render_text(report: &ScanReport) -> String {
                     num(h.commits as u64),
                     num(h.code as u64),
                     fmt_time(std::time::UNIX_EPOCH + std::time::Duration::from_secs(h.last_ts))
+                ));
+            }
+        }
+        if !git.daily.is_empty() {
+            s.push_str("  Daily activity (latest 14 active days, UTC):\n");
+            for d in git.daily.iter().rev().take(14) {
+                let net = if d.net() >= 0 {
+                    format!("+{}", num(d.net() as u64))
+                } else {
+                    format!("-{}", num(d.net().unsigned_abs()))
+                };
+                s.push_str(&format!(
+                    "    {}  +{} -{}  net {}  {} commits  {} files  {} authors  new-file +{}\n",
+                    d.date,
+                    num(d.additions),
+                    num(d.deletions),
+                    net,
+                    num(d.commits as u64),
+                    num(d.files as u64),
+                    num(d.authors as u64),
+                    num(d.new_file_additions)
                 ));
             }
         }
@@ -177,6 +217,42 @@ pub fn render_text(report: &ScanReport) -> String {
                 }
             } else {
                 s.push_str("  Cycles: 0\n");
+            }
+            s.push_str(&format!(
+                "  Packages: {} (intra {} edges, inter {} edges, inter ratio {:.1}%)\n",
+                num(graph.packages.len() as u64),
+                num(graph.intra_edges as u64),
+                num(graph.inter_edges as u64),
+                graph.inter_ratio() * 100.0
+            ));
+            for p in graph.packages.iter().take(10) {
+                s.push_str(&format!(
+                    "    pkg {}: {} files, intra {}, out {}, in {}, Ca {}, Ce {}, instability {:.2}\n",
+                    p.name,
+                    num(p.files as u64),
+                    num(p.intra as u64),
+                    num(p.inter_out as u64),
+                    num(p.inter_in as u64),
+                    num(p.ca as u64),
+                    num(p.ce as u64),
+                    p.instability()
+                ));
+            }
+            for (a, b, count) in graph.package_pairs(5) {
+                s.push_str(&format!("    pkg-pair {count}x  {a} -> {b}\n"));
+            }
+            if !graph.package_cycles.is_empty() {
+                s.push_str(&format!(
+                    "  Package cycles: {}\n",
+                    num(graph.package_cycles.len() as u64)
+                ));
+                for cycle in &graph.package_cycles {
+                    let mut shown = cycle.clone();
+                    if let Some(first) = cycle.first().cloned() {
+                        shown.push(first);
+                    }
+                    s.push_str(&format!("    pkg-cycle: {}\n", shown.join(" -> ")));
+                }
             }
             s.push('\n');
         }

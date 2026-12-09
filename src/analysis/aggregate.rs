@@ -1,7 +1,7 @@
 //! Aggregations over scanned files, shared by every report format.
 
 use crate::collect::FileStat;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Default, Clone)]
 pub struct LangAgg {
@@ -283,6 +283,316 @@ pub fn dependencies_by_ecosystem(
         map.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
     v.sort_by_key(|(_, deps)| std::cmp::Reverse(deps.len()));
     v
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct DepCrosscheck {
+    /// Declared in a manifest but no scanned import resolves to it.
+    pub unused: Vec<crate::analysis::manifest::Dep>,
+    /// Imported from an external package that no manifest declares.
+    pub missing: Vec<crate::analysis::manifest::Dep>,
+}
+
+fn cargo_key(s: &str) -> String {
+    s.trim()
+        .trim_start_matches("r#")
+        .to_ascii_lowercase()
+        .replace('_', "-")
+}
+
+fn pip_key(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut last_dash = false;
+    for c in s.trim().chars() {
+        if matches!(c, '-' | '_' | '.') {
+            if !last_dash {
+                out.push('-');
+            }
+            last_dash = true;
+        } else {
+            out.push(c.to_ascii_lowercase());
+            last_dash = false;
+        }
+    }
+    out
+}
+
+const PY_STDLIB: [&str; 44] = [
+    "abc",
+    "argparse",
+    "array",
+    "bisect",
+    "collections",
+    "contextlib",
+    "copy",
+    "csv",
+    "dataclasses",
+    "datetime",
+    "decimal",
+    "email",
+    "enum",
+    "functools",
+    "glob",
+    "hashlib",
+    "heapq",
+    "http",
+    "io",
+    "itertools",
+    "json",
+    "logging",
+    "math",
+    "multiprocessing",
+    "operator",
+    "os",
+    "pathlib",
+    "queue",
+    "random",
+    "re",
+    "selectors",
+    "shutil",
+    "signal",
+    "socket",
+    "string",
+    "struct",
+    "subprocess",
+    "sys",
+    "tempfile",
+    "threading",
+    "time",
+    "typing",
+    "unittest",
+    "urllib",
+];
+
+const NODE_BUILTINS: [&str; 30] = [
+    "assert",
+    "async_hooks",
+    "buffer",
+    "child_process",
+    "cluster",
+    "console",
+    "crypto",
+    "dgram",
+    "diagnostics_channel",
+    "dns",
+    "domain",
+    "events",
+    "fs",
+    "http",
+    "http2",
+    "https",
+    "inspector",
+    "module",
+    "net",
+    "os",
+    "path",
+    "perf_hooks",
+    "process",
+    "querystring",
+    "readline",
+    "stream",
+    "string_decoder",
+    "timers",
+    "tls",
+    "url",
+];
+
+fn js_package(spec: &str) -> Option<String> {
+    if spec.starts_with('.') || spec.starts_with('/') || spec.starts_with("@/") {
+        return None;
+    }
+    let bare = spec.strip_prefix("node:").unwrap_or(spec);
+    let mut parts = bare.split('/');
+    let first = parts.next().unwrap_or("");
+    if NODE_BUILTINS.contains(&first) {
+        return None;
+    }
+    if let Some(scope) = first.strip_prefix('@') {
+        let second = parts.next()?;
+        return Some(format!("@{scope}/{second}").to_ascii_lowercase());
+    }
+    if first.is_empty() {
+        return None;
+    }
+    Some(first.to_string())
+}
+
+/// Cross-check declared dependencies against external imports.
+///
+/// Heuristic by ecosystem (`cargo`, `npm`, `pip`, `go`): a declared dep
+/// with no matching external import is reported unused (it may still be
+/// used by macros, build scripts, types-only or CLI entry points), and
+/// an external import with no manifest entry is reported missing.
+/// Standard-library, builtin and locally-resolving imports are skipped.
+/// Ecosystems without a manifest inventory (Java, C#, C/C++) are not
+/// cross-checked.
+pub fn dependency_crosscheck(
+    files: &[FileStat],
+    deps: &[crate::analysis::manifest::Dep],
+    own_packages: &[String],
+) -> DepCrosscheck {
+    use crate::analysis::imports::resolve;
+    let own_cargo: HashSet<String> = own_packages.iter().map(|s| cargo_key(s)).collect();
+    let own_npm: HashSet<String> = own_packages
+        .iter()
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+    let own_pip: HashSet<String> = own_packages.iter().map(|s| pip_key(s)).collect();
+    let own_go: Vec<String> = own_packages
+        .iter()
+        .filter(|s| s.contains('/'))
+        .cloned()
+        .collect();
+    let mut rust_keys: HashSet<String> = HashSet::new();
+    let mut npm_keys: HashSet<String> = HashSet::new();
+    let mut pip_keys: HashSet<String> = HashSet::new();
+    let mut go_paths: HashSet<String> = HashSet::new();
+    let mut py_local_roots: HashSet<String> = HashSet::new();
+    for f in files {
+        if f.lang == "Python" {
+            if let Some(first) = f.rel_path.split('/').next() {
+                py_local_roots.insert(first.to_string());
+            }
+            let stem = f
+                .rel_path
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .rsplitn(2, '.')
+                .last()
+                .unwrap_or("");
+            if !stem.is_empty() {
+                py_local_roots.insert(stem.to_string());
+            }
+        }
+    }
+    for f in files {
+        for spec in &f.imports {
+            if resolve(f, spec, files).is_some() {
+                continue;
+            }
+            match f.lang.as_str() {
+                "Rust" => {
+                    if spec.starts_with("mod:") {
+                        continue;
+                    }
+                    let first = spec.split("::").next().unwrap_or("").trim();
+                    if matches!(
+                        first,
+                        "" | "crate" | "self" | "super" | "std" | "core" | "alloc"
+                    ) {
+                        continue;
+                    }
+                    if own_cargo.contains(&cargo_key(first)) {
+                        continue;
+                    }
+                    rust_keys.insert(cargo_key(first));
+                }
+                "Python" => {
+                    if spec.starts_with('.') {
+                        continue;
+                    }
+                    let root = spec.split(['.', '/']).next().unwrap_or("").trim();
+                    if root.is_empty() || PY_STDLIB.contains(&root) || py_local_roots.contains(root)
+                    {
+                        continue;
+                    }
+                    if own_pip.contains(&pip_key(root)) {
+                        continue;
+                    }
+                    pip_keys.insert(pip_key(root));
+                }
+                "JavaScript" | "TypeScript" => {
+                    if let Some(pkg) = js_package(spec) {
+                        if !own_npm.contains(&pkg) {
+                            npm_keys.insert(pkg);
+                        }
+                    }
+                }
+                "Go" => {
+                    let first = spec.split('/').next().unwrap_or("");
+                    let path = spec.trim();
+                    let is_own = own_go
+                        .iter()
+                        .any(|o| path == o.as_str() || path.starts_with(&format!("{o}/")));
+                    if first.contains('.') && !is_own {
+                        go_paths.insert(path.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let declared = |eco: &str, key: fn(&str) -> String| -> HashSet<String> {
+        deps.iter()
+            .filter(|d| d.ecosystem == eco)
+            .map(|d| key(&d.name))
+            .collect()
+    };
+    let cargo_decl = declared("cargo", cargo_key);
+    let npm_decl = declared("npm", |s| s.to_ascii_lowercase());
+    let pip_decl = declared("pip", pip_key);
+    let go_decl: Vec<String> = deps
+        .iter()
+        .filter(|d| d.ecosystem == "go")
+        .map(|d| d.name.clone())
+        .collect();
+
+    let mut out = DepCrosscheck::default();
+    let mut seen_unused: HashSet<(String, String, String)> = HashSet::new();
+    for d in deps {
+        let unused = match d.ecosystem.as_str() {
+            "cargo" => !rust_keys.contains(&cargo_key(&d.name)),
+            "npm" => !npm_keys.contains(&d.name.to_ascii_lowercase()),
+            "pip" => !pip_keys.contains(&pip_key(&d.name)),
+            "go" => !go_paths
+                .iter()
+                .any(|p| p == &d.name || p.starts_with(&format!("{}/", d.name))),
+            _ => false,
+        };
+        if unused && seen_unused.insert((d.ecosystem.clone(), d.name.clone(), d.kind.clone())) {
+            out.unused.push(d.clone());
+        }
+    }
+    out.unused.sort_by(|a, b| {
+        a.ecosystem
+            .cmp(&b.ecosystem)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.kind.cmp(&b.kind))
+    });
+    let mut missing = |eco: &str, keys: &HashSet<String>, decl: &HashSet<String>| {
+        for k in keys {
+            if !decl.contains(k) {
+                out.missing.push(crate::analysis::manifest::Dep {
+                    ecosystem: eco.to_string(),
+                    name: k.clone(),
+                    kind: "import".to_string(),
+                });
+            }
+        }
+    };
+    missing("cargo", &rust_keys, &cargo_decl);
+    missing("npm", &npm_keys, &npm_decl);
+    missing("pip", &pip_keys, &pip_decl);
+    for p in &go_paths {
+        let covered = go_decl
+            .iter()
+            .any(|d| p == d || p.starts_with(&format!("{d}/")));
+        if !covered {
+            out.missing.push(crate::analysis::manifest::Dep {
+                ecosystem: "go".to_string(),
+                name: p.clone(),
+                kind: "import".to_string(),
+            });
+        }
+    }
+    out.missing.sort_by(|a, b| {
+        a.ecosystem
+            .cmp(&b.ecosystem)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    out
 }
 
 #[derive(Debug, Clone)]

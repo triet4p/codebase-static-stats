@@ -30,6 +30,65 @@ pub fn parse_manifest(path: &Path, content: &str) -> Vec<Dep> {
     }
 }
 
+/// The package's own name/module as declared by a manifest found in
+/// the tree (Cargo `[package].name`, npm `"name"`, Go `module`,
+/// pyproject `[project].name`). Used to skip self-imports when
+/// cross-checking declared vs imported dependencies.
+pub fn own_package_name(path: &Path, content: &str) -> Option<String> {
+    let file = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match file.as_str() {
+        "cargo.toml" | "pyproject.toml" => {
+            let section = if file == "cargo.toml" {
+                "[package]"
+            } else {
+                "[project]"
+            };
+            let mut in_section = false;
+            for line in content.lines() {
+                let t = line.trim();
+                if t.starts_with('[') {
+                    in_section = t == section;
+                } else if in_section {
+                    if let Some(rest) = t.strip_prefix("name") {
+                        if let Some(eq) = rest.find('=') {
+                            let name = clean_key(&rest[eq + 1..]);
+                            if !name.is_empty() {
+                                return Some(name);
+                            }
+                        }
+                    }
+                }
+            }
+            None
+        }
+        "package.json" => {
+            let pos = content.find("\"name\"")?;
+            let rest = &content[pos + 6..];
+            let colon = rest.find(':')?;
+            let after = rest[colon + 1..].trim_start();
+            let quoted = after.strip_prefix('"')?;
+            let end = quoted.find('"')?;
+            let name = &quoted[..end];
+            if name.is_empty() {
+                None
+            } else {
+                Some(name.to_string())
+            }
+        }
+        "go.mod" => content.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix("module ")
+                .map(|m| m.split_whitespace().next().unwrap_or("").to_string())
+                .filter(|m| !m.is_empty())
+        }),
+        _ => None,
+    }
+}
+
 fn dep(ecosystem: &str, name: &str, kind: &str) -> Option<Dep> {
     let name = name.trim().trim_matches('"').trim_matches('\'');
     if name.is_empty() || name.starts_with('-') {

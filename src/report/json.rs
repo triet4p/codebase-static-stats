@@ -1,7 +1,8 @@
 //! JSON report (hand-escaped, no serde dependency).
 
 use crate::analysis::aggregate::{
-    by_language, eol_stats, function_stats, git_hotspots, longest_functions, test_ratio, totals,
+    by_language, dependency_crosscheck, eol_stats, function_stats, git_hotspots, longest_functions,
+    test_ratio, totals,
 };
 use crate::analysis::clones::clone_pairs;
 use crate::analysis::imports::build_graph;
@@ -20,6 +21,7 @@ pub fn render_json(report: &ScanReport, top_n: usize) -> String {
         .enumerate()
         .map(|(i, _)| files.iter().map(|f| f.markers[i]).sum())
         .collect();
+    let cross = dependency_crosscheck(files, &report.dependencies, &report.own_packages);
 
     let mut s = String::from("{\n");
     s.push_str(&format!(
@@ -108,6 +110,31 @@ pub fn render_json(report: &ScanReport, top_n: usize) -> String {
         ));
     }
     s.push_str("],\n");
+    s.push_str("  \"dependency_crosscheck\": {\"unused\": [");
+    for (i, d) in cross.unused.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"ecosystem\": \"{}\", \"name\": \"{}\", \"kind\": \"{}\"}}",
+            jesc(&d.ecosystem),
+            jesc(&d.name),
+            jesc(&d.kind)
+        ));
+    }
+    s.push_str("], \"missing\": [");
+    for (i, d) in cross.missing.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"ecosystem\": \"{}\", \"name\": \"{}\", \"kind\": \"{}\"}}",
+            jesc(&d.ecosystem),
+            jesc(&d.name),
+            jesc(&d.kind)
+        ));
+    }
+    s.push_str("]},\n");
 
     match &report.git {
         Some(git) => {
@@ -123,6 +150,16 @@ pub fn render_json(report: &ScanReport, top_n: usize) -> String {
                     "{{\"name\": \"{}\", \"commits\": {}}}",
                     jesc(name),
                     count
+                ));
+            }
+            s.push_str("], \"daily\": [");
+            for (i, d) in git.daily.iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!(
+                    "{{\"date\": \"{}\", \"commits\": {}, \"additions\": {}, \"deletions\": {}, \"net\": {}, \"churn\": {}, \"files\": {}, \"authors\": {}, \"new_file_additions\": {}}}",
+                    jesc(&d.date), d.commits, d.additions, d.deletions, d.net(), d.churn(), d.files, d.authors, d.new_file_additions
                 ));
             }
             s.push_str("], \"hotspots\": [");
@@ -205,6 +242,55 @@ pub fn render_json(report: &ScanReport, top_n: usize) -> String {
         }
         s.push_str("], \"cycles\": [");
         for (i, cycle) in graph.cycles.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            let names: Vec<String> = cycle.iter().map(|n| format!("\"{}\"", jesc(n))).collect();
+            s.push_str(&format!("[{}]", names.join(",")));
+        }
+        s.push_str("], \"package_edges\": {");
+        s.push_str(&format!(
+            "\"intra\": {}, \"inter\": {}, \"inter_ratio\": {:.4}}}, \"packages\": [",
+            graph.intra_edges,
+            graph.inter_edges,
+            graph.inter_ratio()
+        ));
+        for (i, p) in graph.packages.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"name\": \"{}\", \"files\": {}, \"intra\": {}, \"inter_out\": {}, \"inter_in\": {}, \"ca\": {}, \"ce\": {}, \"instability\": {:.2}}}",
+                jesc(&p.name), p.files, p.intra, p.inter_out, p.inter_in, p.ca, p.ce, p.instability()
+            ));
+        }
+        s.push_str("], \"package_pairs\": [");
+        for (i, (a, b, count)) in graph.package_pairs(usize::MAX).iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"from\": \"{}\", \"to\": \"{}\", \"count\": {}}}",
+                jesc(a),
+                jesc(b),
+                count
+            ));
+        }
+        s.push_str("], \"package_matrix\": [");
+        for (i, (a, b, count)) in graph.package_matrix.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"from\": \"{}\", \"to\": \"{}\", \"intra\": {}, \"count\": {}}}",
+                jesc(a),
+                jesc(b),
+                a == b,
+                count
+            ));
+        }
+        s.push_str("], \"package_cycles\": [");
+        for (i, cycle) in graph.package_cycles.iter().enumerate() {
             if i > 0 {
                 s.push(',');
             }

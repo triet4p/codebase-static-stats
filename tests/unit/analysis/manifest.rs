@@ -1,4 +1,4 @@
-use codebase_stats::analysis::manifest::{parse_manifest, Dep};
+use codebase_stats::analysis::manifest::{own_package_name, parse_manifest, Dep};
 use std::path::Path;
 
 fn names(deps: &[Dep]) -> Vec<(&str, &str, &str)> {
@@ -76,4 +76,36 @@ fn parses_requirements_and_pyproject() {
 #[test]
 fn ignores_unknown_manifests() {
     assert!(parse_manifest(Path::new("README.md"), "serde = \"1\"").is_empty());
+}
+
+#[test]
+fn reads_own_package_name_from_manifests() {
+    assert_eq!(
+        own_package_name(
+            Path::new("Cargo.toml"),
+            "[package]\nname = \"demo-stats\"\nversion = \"1\"\n\n[dependencies]\nserde = \"1\"\n",
+        )
+        .as_deref(),
+        Some("demo-stats")
+    );
+    assert_eq!(
+        own_package_name(Path::new("pkg/package.json"), "{\"name\": \"@acme/app\"}\n").as_deref(),
+        Some("@acme/app")
+    );
+    assert_eq!(
+        own_package_name(Path::new("go.mod"), "module example.com/demo\n\ngo 1.22\n").as_deref(),
+        Some("example.com/demo")
+    );
+    assert_eq!(
+        own_package_name(
+            Path::new("pyproject.toml"),
+            "[project]\nname = \"demo-pkg\"\n"
+        )
+        .as_deref(),
+        Some("demo-pkg")
+    );
+    assert_eq!(
+        own_package_name(Path::new("README.md"), "name = \"x\"\n"),
+        None
+    );
 }

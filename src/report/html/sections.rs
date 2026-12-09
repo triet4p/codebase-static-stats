@@ -1,8 +1,8 @@
 //! Content of each report tab.
 
 use crate::analysis::aggregate::{
-    by_extension, by_language, by_top_dir, dependencies_by_ecosystem, duplicates, eol_stats,
-    function_stats, FunctionStats, LangAgg, TestRatio,
+    by_extension, by_language, by_top_dir, duplicates, eol_stats, function_stats, FunctionStats,
+    LangAgg, TestRatio,
 };
 use crate::collect::{FileStat, ScanReport, MARKERS};
 use crate::format::{fmt_time, html_escape as esc, human_bytes, num, pct};
@@ -82,7 +82,7 @@ fn dot(hue: u16) -> String {
     )
 }
 
-fn cards(items: &[(&str, &str)]) -> String {
+pub(super) fn cards(items: &[(&str, &str)]) -> String {
     let mut s = String::from("<div class=\"cards\">");
     for (v, label) in items {
         s.push_str(&format!(
@@ -640,33 +640,6 @@ pub fn hygiene(ctx: &Ctx) -> String {
         "Byte-identical non-empty files and the space they waste.",
         dup_inner,
     ));
-    s
-}
-
-pub fn dependencies(ctx: &Ctx) -> String {
-    let mut s = String::from("<h2 class=\"dws-section-title\">Dependencies</h2><p class=\"panel-desc\">Parsed from manifests found in the tree: Cargo.toml, package.json, go.mod, requirements.txt, pyproject.toml. Versions are not recorded.</p>");
-    if ctx.report.dependencies.is_empty() {
-        s.push_str("<div class=\"dws-status\">No supported manifests or dependencies detected in the scanned files.</div>");
-        return s;
-    }
-    let groups = dependencies_by_ecosystem(&ctx.report.dependencies);
-    for (eco, deps) in &groups {
-        let rows: Vec<Vec<String>> = deps
-            .iter()
-            .map(|d| {
-                vec![
-                    format!("<span class=\"mono\">{}</span>", esc(&d.name)),
-                    format!("<span class=\"dws-pill\">{}</span>", esc(&d.kind)),
-                ]
-            })
-            .collect();
-        s.push_str(&card(
-            &format!("{} ({})", esc(eco), num(deps.len() as u64)),
-            "Declared dependencies of this ecosystem.",
-            table(&["Package", "Kind"], &rows),
-        ));
-        s.push_str("<div style=\"height:16px\"></div>");
-    }
     s
 }
 

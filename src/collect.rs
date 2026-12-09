@@ -4,7 +4,7 @@
 use crate::analysis::clones::shingles;
 use crate::analysis::imports::extract_imports;
 use crate::analysis::lines::{analyze_text, normalized_lines, FnSpan};
-use crate::analysis::manifest::{parse_manifest, Dep};
+use crate::analysis::manifest::{own_package_name, parse_manifest, Dep};
 use crate::languages::is_test_file;
 use crate::languages::{detect, extension_of};
 use std::collections::hash_map::DefaultHasher;
@@ -64,6 +64,7 @@ pub struct ScanReport {
     pub skipped_large: u32,
     pub skipped_invalid_utf8: u32,
     pub dependencies: Vec<Dep>,
+    pub own_packages: Vec<String>,
     pub git: Option<crate::analysis::git::GitReport>,
     pub errors: Vec<String>,
 }
@@ -110,6 +111,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
         skipped_large: 0,
         skipped_invalid_utf8: 0,
         dependencies: Vec::new(),
+        own_packages: Vec::new(),
         git: None,
         errors: Vec::new(),
     };
@@ -191,6 +193,11 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
         let clone_shingles = shingles(&norm);
         let imports = extract_imports(&content, def);
         report.dependencies.extend(parse_manifest(path, &content));
+        if let Some(name) = own_package_name(path, &content) {
+            if !report.own_packages.contains(&name) {
+                report.own_packages.push(name);
+            }
+        }
 
         report.files.push(FileStat {
             rel_path: rel_str,

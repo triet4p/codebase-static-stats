@@ -295,3 +295,204 @@ fn import_cycle_is_reported_in_all_formats() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn daily_history_is_reported_in_all_formats() {
+    let git_ok = Command::new("git")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !git_ok {
+        return;
+    }
+    let dir = fixture("daily");
+    let run_git = |args: &[&str], date: Option<&str>| {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(&dir).args(args);
+        if let Some(date) = date {
+            cmd.env("GIT_AUTHOR_DATE", date)
+                .env("GIT_COMMITTER_DATE", date);
+        }
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    run_git(&["init", "-q"], None);
+    run_git(&["config", "user.email", "test@example.com"], None);
+    run_git(&["config", "user.name", "Fixture"], None);
+    run_git(&["add", "."], None);
+    run_git(
+        &["commit", "-q", "-m", "one"],
+        Some("2024-01-01T10:00:00+00:00"),
+    );
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {}\n\npub fn helper(x: i32) -> i32 {\n    x + 1\n}\n\n// TODO: ship it\nlet x = 1; // trail\n// second commit\n",
+    )
+    .unwrap();
+    run_git(&["add", "."], None);
+    run_git(
+        &["commit", "-q", "-m", "two"],
+        Some("2024-01-01T12:00:00+00:00"),
+    );
+    std::fs::write(
+        dir.join("app.py"),
+        "# py comment\nprint('hi')  # TODO py\nprint('again')\n",
+    )
+    .unwrap();
+    run_git(&["add", "."], None);
+    run_git(
+        &["commit", "-q", "-m", "three"],
+        Some("2024-01-03T10:00:00+00:00"),
+    );
+
+    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let json_path = dir.join("out.json");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "json", "--no-open", "-o"])
+        .arg(&json_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "binary failed");
+    let json = std::fs::read_to_string(&json_path).unwrap();
+    assert!(
+        json.contains("\"date\": \"2024-01-01\", \"commits\": 2"),
+        "daily jan1\n{json}"
+    );
+    assert!(
+        json.contains("\"date\": \"2024-01-03\", \"commits\": 1"),
+        "daily jan3\n{json}"
+    );
+    assert!(
+        json.contains("\"new_file_additions\":"),
+        "daily new-file\n{json}"
+    );
+
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "text"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Daily activity"), "text daily\n{text}");
+    assert!(text.contains("2024-01-01"), "text daily date\n{text}");
+
+    let html_path = dir.join("out.html");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--no-open", "-o"])
+        .arg(&html_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let html = std::fs::read_to_string(&html_path).unwrap();
+    assert!(html.contains("id=\"tab-history\""), "html history tab");
+    assert!(
+        html.contains("Daily additions vs deletions"),
+        "html daily chart"
+    );
+    assert!(html.contains("Latest active days"), "html daily table");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn package_coupling_and_dep_crosscheck_are_reported() {
+    let dir = fixture("packages");
+    std::fs::create_dir_all(dir.join("packages/a")).unwrap();
+    std::fs::create_dir_all(dir.join("packages/b")).unwrap();
+    std::fs::write(
+        dir.join("packages/a/package.json"),
+        "{\"name\": \"a\", \"dependencies\": {\"react\": \"1\", \"moment\": \"1\"}}\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("packages/b/package.json"), "{\"name\": \"b\"}\n").unwrap();
+    std::fs::write(
+        dir.join("packages/a/index.js"),
+        "import { x } from \"../b/index.js\";\nimport { u } from \"./util.js\";\nimport React from \"react\";\nimport pad from \"left-pad\";\nexport const a = x + u + pad(React);\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("packages/a/util.js"), "export const u = 1;\n").unwrap();
+    std::fs::write(
+        dir.join("packages/b/index.js"),
+        "import { a } from \"../a/index.js\";\nexport const x = 1;\nexport const y = a;\n",
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "text"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Packages:"), "text packages\n{text}");
+    assert!(text.contains("pkg packages/a:"), "text pkg a\n{text}");
+    assert!(
+        text.contains("Package cycles: 1"),
+        "text pkg cycles\n{text}"
+    );
+    assert!(text.contains("moment"), "text unused dep\n{text}");
+    assert!(text.contains("left-pad"), "text missing dep\n{text}");
+
+    let json_path = dir.join("out.json");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "json", "--no-open", "-o"])
+        .arg(&json_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "binary failed");
+    let json = std::fs::read_to_string(&json_path).unwrap();
+    assert!(
+        json.contains("\"intra\": 1, \"inter\": 2"),
+        "json pkg edges\n{json}"
+    );
+    assert!(
+        json.contains("\"package_cycles\": [[\"packages/a\",\"packages/b\"]]"),
+        "json pkg cycle\n{json}"
+    );
+    assert!(
+        json.contains("\"dependency_crosscheck\""),
+        "json crosscheck\n{json}"
+    );
+    assert!(
+        json.contains("\"name\": \"left-pad\""),
+        "json missing dep\n{json}"
+    );
+    assert!(
+        json.contains("\"name\": \"moment\""),
+        "json unused dep\n{json}"
+    );
+
+    let html_path = dir.join("out.html");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--no-open", "-o"])
+        .arg(&html_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let html = std::fs::read_to_string(&html_path).unwrap();
+    assert!(html.contains("Package coupling"), "html package coupling");
+    assert!(
+        html.contains("package dependency cycle(s) found"),
+        "html pkg cycle"
+    );
+    assert!(
+        html.contains("Package dependency matrix"),
+        "html pkg matrix"
+    );
+    assert!(
+        html.contains("Declared vs imported"),
+        "html crosscheck card"
+    );
+    assert!(html.contains("left-pad"), "html missing dep");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

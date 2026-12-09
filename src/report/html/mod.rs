@@ -5,6 +5,8 @@
 
 pub mod charts;
 pub mod coupling;
+pub mod dependencies;
+pub mod history;
 pub mod sections;
 mod theme;
 
@@ -64,13 +66,14 @@ fn icon(path: &str) -> String {
 
 pub fn render(report: &ScanReport, top_n: usize) -> String {
     let ctx = sections::Ctx::new(report, top_n);
-    let tabs: [(&str, &str, &str, String); 7] = [
+    let tabs: [(&str, &str, &str, String); 8] = [
         ("overview", "Overview", "M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z", sections::overview(&ctx)),
         ("languages", "Languages", "M6 5L2.5 8 6 11M10 5l3.5 3L10 11", sections::languages(&ctx)),
         ("structure", "Structure", "M2 4.5A1.5 1.5 0 0 1 3.5 3H7l1.5 2H12.5A1.5 1.5 0 0 1 14 6.5V12a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12z", sections::structure(&ctx)),
+        ("history", "History", "M3 13V3M3 13h10M6 10V6.5M9 10V4M12 10V8", history::history(&ctx)),
         ("functions", "Functions & tests", "M3 13c2.5-6.5 4.5-9 10-9M4.5 8H9M5.8 11h3.4", sections::functions_tests(&ctx)),
         ("hygiene", "Hygiene", "M8 1.8 13 4v4c0 3-2.2 5.2-5 6.2C5.2 13.2 3 11 3 8V4zM5.8 8l1.7 1.7L10.6 6.6", sections::hygiene(&ctx)),
-        ("dependencies", "Dependencies", "M8 1.8 14 5v6l-6 3.2L2 11V5zM2 5l6 3.2L14 5M8 8.2v6", sections::dependencies(&ctx)),
+        ("dependencies", "Dependencies", "M8 1.8 14 5v6l-6 3.2L2 11V5zM2 5l6 3.2L14 5M8 8.2v6", dependencies::dependencies(&ctx)),
         ("files", "Files", "M4 1.8h5L12.5 5v9H4zM9 1.8V5h3.5", sections::files_tab(&ctx)),
     ];
 
