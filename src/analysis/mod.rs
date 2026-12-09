@@ -4,6 +4,7 @@
 
 pub mod aggregate;
 pub mod clones;
+pub mod diff;
 pub mod git;
 pub mod imports;
 pub mod lines;
