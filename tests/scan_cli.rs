@@ -27,6 +27,17 @@ fn fixture(name: &str) -> PathBuf {
         "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1\"\n",
     )
     .unwrap();
+    // Near-clones: same 6-line block inside different functions.
+    std::fs::write(
+        dir.join("src/dup_a.rs"),
+        "pub fn dup_a() -> i32 {\n    let alpha = compute_value(41);\n    let beta = alpha + 1;\n    let gamma = beta * 2;\n    let delta = gamma - 3;\n    let epsilon = delta + 4;\n    let zeta = epsilon * 5;\n    zeta\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/dup_b.rs"),
+        "pub fn dup_b() -> i32 {\n    let alpha = compute_value(41);\n    let beta = alpha + 1;\n    let gamma = beta * 2;\n    let delta = gamma - 3;\n    let epsilon = delta + 4;\n    let zeta = epsilon * 5;\n    zeta\n}\n",
+    )
+    .unwrap();
     std::fs::write(dir.join("blob.bin"), [0u8, 159, 146, 150]).unwrap();
     std::fs::write(dir.join(".gitignore"), "ignored.txt\n").unwrap();
     std::fs::write(dir.join("ignored.txt"), "secret\n").unwrap();
@@ -65,6 +76,11 @@ fn text_report_counts_languages_and_markers() {
         "missing dependencies\n{text}"
     );
     assert!(text.contains("serde"), "missing serde dep\n{text}");
+    assert!(text.contains("Clone blocks"), "missing clones\n{text}");
+    assert!(
+        text.contains("dup_a.rs"),
+        "missing clone pair files\n{text}"
+    );
 }
 
 #[test]
@@ -104,7 +120,7 @@ fn json_and_html_reports_are_written() {
     assert!(out2.status.success());
     let json2 = std::fs::read_to_string(&json_path).unwrap();
     assert!(
-        json2.contains("\"files\": 6"),
+        json2.contains("\"files\": 8"),
         "re-run must exclude its own output\n{json2}"
     );
 
@@ -130,6 +146,90 @@ fn json_and_html_reports_are_written() {
         html.contains("Dependencies"),
         "html dependencies tab\n{html}"
     );
+    assert!(html.contains("Clone pairs"), "html clones\n{html}");
+    assert!(html.contains("Git hotspots"), "html git hotspots\n{html}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn git_history_is_collected_from_a_real_repo() {
+    let git_ok = Command::new("git")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !git_ok {
+        return;
+    }
+    let dir = fixture("gitrepo");
+    let run_git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    run_git(&["init", "-q"]);
+    run_git(&["config", "user.email", "test@example.com"]);
+    run_git(&["config", "user.name", "Fixture"]);
+    run_git(&["add", "."]);
+    run_git(&["commit", "-q", "-m", "one"]);
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {}\n\npub fn helper(x: i32) -> i32 {\n    x + 1\n}\n\n// TODO: ship it\nlet x = 1; // trail\n// second commit\n",
+    )
+    .unwrap();
+    run_git(&["add", "."]);
+    run_git(&["commit", "-q", "-m", "two"]);
+
+    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let json_path = dir.join("out.json");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "json", "--no-open", "-o"])
+        .arg(&json_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "binary failed");
+    let json = std::fs::read_to_string(&json_path).unwrap();
+    assert!(json.contains("\"commits\": 2"), "git commits\n{json}");
+    assert!(
+        json.contains("\"Fixture\": 2") || json.contains("\"name\": \"Fixture\""),
+        "contributors\n{json}"
+    );
+    assert!(
+        json.contains("\"path\": \"src/main.rs\""),
+        "hotspot path\n{json}"
+    );
+    assert!(json.contains("\"clones\": [{"), "clones present\n{json}");
+
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--format", "text"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Git history"), "text git section\n{text}");
+    assert!(text.contains("Hotspots"), "text hotspots\n{text}");
+
+    let html_path = dir.join("out.html");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .args(["--no-open", "-o"])
+        .arg(&html_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let html = std::fs::read_to_string(&html_path).unwrap();
+    assert!(html.contains("Git hotspots"), "html git card");
+    assert!(html.contains("Clone pairs"), "html clone card");
 
     let _ = std::fs::remove_dir_all(&dir);
 }
