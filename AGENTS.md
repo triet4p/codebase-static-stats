@@ -9,19 +9,21 @@ Cargo.toml                 # manifest crate (lib + bin cùng tên)
 src/
   lib.rs                   # khai báo module công khai; không chứa logic
   main.rs                  # entry point mỏng: gọi cli::run(), map ExitCode
-  cli.rs                   # parse args, usage, mở browser theo OS
-  format.rs                # human_bytes/num/fmt_time, escape HTML/JSON, pct
-  lang.rs                  # LangDef, bảng ngôn ngữ (extension, comment, fn keyword)
-  lang_test.rs             # heuristic nhận diện file test (is_test_file)
-  text.rs                  # đếm dòng của 1 file text: code/blank/comment, marker,
-                           #   long lines, EOL (CRLF/LF), indent (tab/space), function spans
-  scan.rs                  # duyệt cây (ignore crate), FileStat/ScanReport, đọc file
-  manifest.rs              # parse dependency từ Cargo.toml/package.json/go.mod/requirements.txt
-  git.rs                   # chạy `git log --numstat`, parse churn/contributors/recent
-  clone.rs                 # clone detection theo khối: shingle 5 dòng chuẩn hoá + containment
-  aggregate.rs             # tổng hợp: by_language/dir/extension, duplicates, buckets, git hotspots,
+  cli.rs                   # adapter CLI: parse args, usage, mở browser theo OS
+  collect.rs               # thu thập nguồn: duyệt cây (ignore crate), đọc file, FileStat/ScanReport
+  languages.rs             # LangDef, bảng ngôn ngữ (extension, comment, fn keyword), phân loại test file
+  format.rs                # human_bytes/num/fmt_time, escape HTML/JSON, pct (dùng chung)
+  analysis/                # phân tích theo năng lực nghiệp vụ
+    mod.rs                 # nhóm module phân tích
+    lines.rs               # đếm dòng/comment/marker/long lines, EOL/indent, function spans, normalized lines
+    manifest.rs            # dependency inventory từ Cargo.toml/package.json/go.mod/requirements.txt/pyproject.toml
+    imports.rs             # import graph: trích xuất + resolve nội bộ + fan-in/out + cycles (SCC)
+                           #   ngôn ngữ hỗ trợ: Rust, Python, JavaScript, TypeScript, Go, Java, C#, C, C++
+    git.rs                 # chạy `git log --numstat`, parse churn/contributors/recent
+    clones.rs              # clone detection theo khối: shingle 5 dòng chuẩn hoá + containment
+    aggregate.rs           # tổng hợp: by_language/dir/extension, duplicates, buckets, git hotspots,
                            #   test-ratio, functions, eol hygiene, dependencies
-  report/
+  report/                  # xuất kết quả (presentation)
     mod.rs                 # điều phối render theo format
     text.rs                # report stdout
     json.rs                # report JSON (tự escape, không serde)
@@ -29,12 +31,14 @@ src/
       mod.rs               # vỏ trang: shell/sidebar tabs, assembly các section
       theme.rs             # CSS inline theo token Databricks-style (light/dark)
       charts.rs            # SVG chart (donut/bar) với hue theo ngôn ngữ
+      coupling.rs          # card Import coupling cho tab Structure
       sections.rs          # nội dung từng tab: overview, languages, structure,
                            #   functions/tests, hygiene, dependencies, files
 tests/
   unit.rs                  # harness khai báo các module test mirror
   unit/
-    cli.rs  format.rs  lang.rs  lang_test.rs  text.rs  manifest.rs  aggregate.rs  git.rs  clone.rs
+    cli.rs  format.rs  languages.rs
+    analysis/              # mirror src/analysis/: lines, manifest, imports, git, clones, aggregate
   scan_cli.rs              # e2e: chạy binary thật trên fixture tree trong repo
 .github/workflows/ci.yml   # change-validation: fmt + clippy -D warnings + cargo test
 docs/                      # tài liệu thiết kế (đây là nơi các quyết định lớn được ghi)
@@ -42,6 +46,7 @@ docs/                      # tài liệu thiết kế (đây là nơi các quy�
 
 Quy tắc tổ chức:
 
+- Một crate duy nhất (lib + bin): phạm vi hiện tại chưa cần tách workspace crates; nhóm module trong `src/` theo năng lực nghiệp vụ (thu thập `collect` → phân tích `analysis/` → xuất `report/`) thay vì dựng layer trừu tượng thừa.
 - `src/lib.rs` + `src/main.rs` tách bạch: mọi logic nằm trong lib để `tests/unit/` import được; `main.rs` chỉ nối dây.
 - Một concern/file; file mới phải dưới soft cap ~800 dòng (hiện tất cả ≤ ~450). Thêm tính năng mới → cân nhắc file/module mới thay vì phình file cũ.
 - Không thêm dependency khi std/third-party hiện có làm được (hiện chỉ có crate `ignore`); thêm dependency phải nêu lý do trong commit body.
@@ -53,7 +58,7 @@ Ba tầng, đặt tại narrowest stage bao được hành vi thật:
 
 | Tầng | Vị trí | Nội dung | Chạy khi |
 |---|---|---|---|
-| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest, parse git log, clone shingle/containment, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
+| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest, parse git log, clone shingle/containment, import extraction/resolve/cycles, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
 | E2E | `tests/scan_cli.rs` | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML output, gitignore, trùng lặp, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
 | UI contract | `node <skill>/scripts/check-ui-contract.mjs <theme>` khi sửa CSS | Kiểm tra token/contract của theme HTML | Khi sửa `report/html/theme.rs` |
 
