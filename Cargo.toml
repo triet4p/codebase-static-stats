@@ -1,0 +1,17 @@
+[package]
+name = "codebase-stats"
+version = "0.1.0"
+edition = "2021"
+description = "Static codebase statistics CLI: per-language LOC, health signals and an HTML report"
+license = "MIT"
+readme = "README.md"
+
+[[bin]]
+name = "codebase-stats"
+path = "src/main.rs"
+
+[dependencies]
+ignore = "0.4"
+
+[profile.release]
+lto = true
