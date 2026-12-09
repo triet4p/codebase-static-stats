@@ -65,3 +65,62 @@ fn parses_diff_fail_on_config_and_md() {
     assert_eq!(cli.fail_on, ["cycles>0", "markers_increased"]);
     assert_eq!(cli.exclude_paths, ["vendor"]);
 }
+
+#[test]
+fn parses_multiple_roots_and_github_flags() {
+    let args: Vec<String> = [
+        "repo-a",
+        "repo-b",
+        "--github",
+        "owner/repo",
+        "--github",
+        "https://github.com/o2/r2.git",
+        "--github-user",
+        "someuser",
+        "--skip-forks",
+        "--github-limit",
+        "3",
+        "--clone-dir",
+        "clones",
+        "--keep-clones",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let cli = parse_args(&args).unwrap().unwrap();
+    assert_eq!(cli.root, PathBuf::from("repo-a"));
+    assert_eq!(
+        cli.roots,
+        [PathBuf::from("repo-a"), PathBuf::from("repo-b")]
+    );
+    assert_eq!(cli.github, ["owner/repo", "https://github.com/o2/r2.git"]);
+    assert_eq!(cli.github_user.as_deref(), Some("someuser"));
+    assert!(cli.skip_forks);
+    assert!(!cli.skip_archived);
+    assert_eq!(cli.github_limit, Some(3));
+    assert_eq!(cli.clone_dir, Some(PathBuf::from("clones")));
+    assert!(cli.keep_clones);
+    assert!(!cli.list_repos);
+}
+
+#[test]
+fn rejects_github_flags_without_user_and_defaults_root() {
+    let bad: Vec<String> = ["--skip-forks"].iter().map(|s| s.to_string()).collect();
+    assert!(parse_args(&bad).is_err());
+    let bad: Vec<String> = ["--list-repos"].iter().map(|s| s.to_string()).collect();
+    assert!(parse_args(&bad).is_err());
+    let bad: Vec<String> = ["--github-limit", "2"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert!(parse_args(&bad).is_err());
+
+    // No positional and no GitHub source: default root is ".".
+    let cli = parse_args(&[]).unwrap().unwrap();
+    assert_eq!(cli.roots, [PathBuf::from(".")]);
+    // GitHub-only: no implicit "." root.
+    let args: Vec<String> = ["--github", "o/r"].iter().map(|s| s.to_string()).collect();
+    let cli = parse_args(&args).unwrap().unwrap();
+    assert!(cli.roots.is_empty());
+    assert_eq!(cli.github, ["o/r"]);
+}

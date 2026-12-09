@@ -19,6 +19,7 @@ pub enum Format {
 
 pub struct Cli {
     pub root: PathBuf,
+    pub roots: Vec<PathBuf>,
     pub output: Option<PathBuf>,
     pub format: Format,
     pub format_explicit: bool,
@@ -31,16 +32,24 @@ pub struct Cli {
     pub diff: Option<PathBuf>,
     pub fail_on: Vec<String>,
     pub exclude_paths: Vec<String>,
+    pub github: Vec<String>,
+    pub github_user: Option<String>,
+    pub skip_forks: bool,
+    pub skip_archived: bool,
+    pub github_limit: Option<usize>,
+    pub clone_dir: Option<PathBuf>,
+    pub keep_clones: bool,
+    pub list_repos: bool,
 }
 
 const USAGE: &str = "\
 codebase-stats — static codebase statistics
 
 USAGE:
-    codebase-stats [PATH] [OPTIONS]
+codebase-stats [PATH]... [OPTIONS]
 
 ARGS:
-    PATH                     Directory to scan (default: current directory)
+    PATH...                  Directories to scan, repeatable (default: current directory)
 
 OPTIONS:
     -o, --output <FILE>      Report file (default: codebase-stats.html / .json / .md / .csv / .sarif)
@@ -58,6 +67,14 @@ OPTIONS:
                              markers_increased (repeatable; see README)
         --exclude <PATTERN>  Exclude a path pattern (repeatable; bare name matches any
                              path component, a/b is a prefix, * is a wildcard)
+        --github <SPEC>      Also scan a GitHub repo: owner/repo, git URL, or git@host:owner/repo (repeatable)
+        --github-user <USER> Scan every repo of a GitHub user (via gh or curl + git clone)
+        --skip-forks         With --github-user: skip forks
+        --skip-archived      With --github-user: skip archived repos
+        --github-limit <N>   With --github-user: clone at most N repos
+        --list-repos         With --github-user: list repos and exit (no scan)
+        --clone-dir <DIR>    Scratch dir for clones (default: .tmp/codebase-stats-clones)
+        --keep-clones        Keep cloned repos after scanning
 ";
 
 pub fn parse_size(s: &str) -> Result<u64, String> {
@@ -96,6 +113,15 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
         diff: None,
         fail_on: Vec::new(),
         exclude_paths: Vec::new(),
+        roots: Vec::new(),
+        github: Vec::new(),
+        github_user: None,
+        skip_forks: false,
+        skip_archived: false,
+        github_limit: None,
+        clone_dir: None,
+        keep_clones: false,
+        list_repos: false,
     };
     let mut i = 0;
     let mut seen_root = false;
@@ -163,16 +189,43 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
             "--diff" => cli.diff = Some(PathBuf::from(next(&mut i, &inline_val)?)),
             "--fail-on" => cli.fail_on.push(next(&mut i, &inline_val)?),
             "--exclude" => cli.exclude_paths.push(next(&mut i, &inline_val)?),
+            "--github" => cli.github.push(next(&mut i, &inline_val)?),
+            "--github-user" => cli.github_user = Some(next(&mut i, &inline_val)?),
+            "--skip-forks" => cli.skip_forks = true,
+            "--skip-archived" => cli.skip_archived = true,
+            "--github-limit" => {
+                cli.github_limit = Some(
+                    next(&mut i, &inline_val)?
+                        .parse()
+                        .map_err(|_| "--github-limit expects a number".to_string())?,
+                )
+            }
+            "--list-repos" => cli.list_repos = true,
+            "--keep-clones" => cli.keep_clones = true,
+            "--clone-dir" => cli.clone_dir = Some(PathBuf::from(next(&mut i, &inline_val)?)),
             _ if flag.starts_with('-') => return Err(format!("unknown option: {flag}")),
             _ => {
-                if seen_root {
-                    return Err(format!("unexpected argument: {flag}"));
+                if !seen_root {
+                    seen_root = true;
+                    cli.root = PathBuf::from(flag);
                 }
-                seen_root = true;
-                cli.root = PathBuf::from(flag);
+                cli.roots.push(PathBuf::from(flag));
             }
         }
         i += 1;
+    }
+    if !cli.github_user.is_some()
+        && (cli.skip_forks || cli.skip_archived || cli.github_limit.is_some())
+    {
+        return Err(
+            "--skip-forks/--skip-archived/--github-limit require --github-user".to_string(),
+        );
+    }
+    if cli.list_repos && cli.github_user.is_none() {
+        return Err("--list-repos requires --github-user".to_string());
+    }
+    if cli.roots.is_empty() && cli.github.is_empty() && cli.github_user.is_none() {
+        cli.roots.push(cli.root.clone());
     }
     Ok(Some(cli))
 }
@@ -217,13 +270,34 @@ pub fn run() -> ExitCode {
         }
     };
 
-    let root = cli.root.clone();
-    if !root.is_dir() {
-        eprintln!("error: {} is not a directory", root.display());
-        return ExitCode::FAILURE;
+    if cli.list_repos {
+        let user = cli.github_user.clone().unwrap_or_default();
+        return match crate::github::list_user_repos(&user) {
+            Ok(repos) => {
+                for r in repos {
+                    println!("{}", r.full_name);
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        };
     }
 
-    let cfg = match crate::config::load(cli.config.as_deref(), &root) {
+    for root in &cli.roots {
+        if !root.is_dir() {
+            eprintln!("error: {} is not a directory", root.display());
+            return ExitCode::FAILURE;
+        }
+    }
+    let cfg_root = cli
+        .roots
+        .first()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("."));
+    let cfg = match crate::config::load(cli.config.as_deref(), &cfg_root) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("error: {e}");
@@ -251,6 +325,56 @@ pub fn run() -> ExitCode {
                 return ExitCode::from(2);
             }
         };
+
+    // Resolve GitHub specs: explicit --github plus whole-user listing.
+    let mut specs: Vec<crate::github::RepoSpec> = Vec::new();
+    for raw in &cli.github {
+        match crate::github::parse_spec(raw) {
+            Ok(s) => specs.push(s),
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    if let Some(user) = &cli.github_user {
+        match crate::github::list_user_repos(user) {
+            Ok(listed) => {
+                let mut taken = 0usize;
+                for r in listed {
+                    if cli.skip_forks && r.is_fork {
+                        continue;
+                    }
+                    if cli.skip_archived && r.is_archived {
+                        continue;
+                    }
+                    if let Some(limit) = cli.github_limit {
+                        if taken >= limit {
+                            break;
+                        }
+                    }
+                    taken += 1;
+                    specs.push(crate::github::RepoSpec {
+                        label: r.full_name,
+                        clone_url: r.clone_url,
+                    });
+                }
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let total_inputs = cli.roots.len() + specs.len();
+    if total_inputs == 0 {
+        eprintln!("error: nothing to scan (no PATH and no GitHub repos)");
+        return ExitCode::from(2);
+    }
+    if baseline_path.is_some() && total_inputs > 1 {
+        eprintln!("error: --diff is not supported when scanning multiple repositories/folders");
+        return ExitCode::from(2);
+    }
 
     // Default output lives in the cwd so re-running on the repo itself
     // never feeds back into the scan (and is excluded explicitly anyway).
@@ -283,45 +407,175 @@ pub fn run() -> ExitCode {
         Format::Text => cli.output.clone(),
     };
 
-    let mut opts = cli.opts.clone();
-    opts.exclude_paths = cli.exclude_paths.clone();
-    opts.exclude_languages = cfg.exclude_languages.clone();
-    if let Some(p) = &output_path {
-        let abs = std::env::current_dir()
-            .map(|cwd| cwd.join(p))
-            .unwrap_or_else(|_| p.clone());
-        opts.exclude = Some(abs);
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let clone_base = cli
+        .clone_dir
+        .as_ref()
+        .map(|d| {
+            if d.is_absolute() {
+                d.clone()
+            } else {
+                cwd.join(d)
+            }
+        })
+        .unwrap_or_else(crate::github::default_clone_dir);
+
+    struct Pending {
+        label: String,
+        source: String,
+        path: PathBuf,
+        clone_dest: Option<PathBuf>,
+    }
+    let mut pending: Vec<Pending> = Vec::new();
+    let mut failures: Vec<crate::collect::RepoFailure> = Vec::new();
+    let mut used_labels: Vec<String> = Vec::new();
+    for root in &cli.roots {
+        let label = dedupe_label(&mut used_labels, &label_for_path(root));
+        pending.push(Pending {
+            label,
+            source: root.display().to_string(),
+            path: root.clone(),
+            clone_dest: None,
+        });
+    }
+    let mut used_dests: Vec<PathBuf> = Vec::new();
+    for spec in &specs {
+        let base_name = crate::github::clone_dir_name(&spec.label);
+        let mut dest = clone_base.join(&base_name);
+        let mut n = 2;
+        while used_dests.contains(&dest) {
+            dest = clone_base.join(format!("{base_name}-{n}"));
+            n += 1;
+        }
+        used_dests.push(dest.clone());
+        match crate::github::clone_repo(spec, &dest) {
+            Ok(()) => {
+                let label = dedupe_label(&mut used_labels, &spec.label);
+                pending.push(Pending {
+                    label,
+                    source: spec.clone_url.clone(),
+                    path: dest.clone(),
+                    clone_dest: Some(dest),
+                });
+            }
+            Err(e) => failures.push(crate::collect::RepoFailure {
+                label: spec.label.clone(),
+                source: spec.clone_url.clone(),
+                error: e,
+            }),
+        }
+    }
+    if pending.is_empty() {
+        for f in &failures {
+            eprintln!("error: {} ({}): {}", f.label, f.source, f.error);
+        }
+        return ExitCode::FAILURE;
     }
 
-    let report = crate::collect::scan(&root, &opts);
+    let mut opts = cli.opts.clone();
+    opts.exclude_paths = cli.exclude_paths.clone();
+    if !specs.is_empty() {
+        // Clones live under the cwd scratch dir; a "." scan must not
+        // swallow them (bare name matches any path component).
+        if let Some(name) = clone_base.file_name() {
+            opts.exclude_paths.push(name.to_string_lossy().into_owned());
+        }
+    }
+    opts.exclude_languages = cfg.exclude_languages.clone();
+    if let Some(p) = &output_path {
+        opts.exclude = Some(cwd.join(p));
+    }
 
-    let current_snap = crate::analysis::diff::snapshot(&report, cli.top_n);
-    let diff_report: Option<crate::analysis::diff::DiffReport> = match &baseline_path {
-        Some(p) => match crate::analysis::diff::load_baseline(p) {
-            Ok(base) => Some(crate::analysis::diff::diff(&base, &current_snap)),
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::from(2);
+    if pending.len() == 1 && failures.is_empty() {
+        let p = pending.into_iter().next().unwrap();
+        let report = crate::collect::scan(&p.path, &opts);
+        if let Some(dest) = &p.clone_dest {
+            if !cli.keep_clones {
+                crate::github::remove_clone(dest);
             }
-        },
-        None => None,
-    };
-    let triggered = crate::analysis::diff::evaluate_fail_rules(
-        &fail_rules,
-        &current_snap,
-        diff_report.as_ref(),
-    );
+        }
+        let current_snap = crate::analysis::diff::snapshot(&report, cli.top_n);
+        let diff_report: Option<crate::analysis::diff::DiffReport> = match &baseline_path {
+            Some(p) => match crate::analysis::diff::load_baseline(p) {
+                Ok(base) => Some(crate::analysis::diff::diff(&base, &current_snap)),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(2);
+                }
+            },
+            None => None,
+        };
+        let triggered = crate::analysis::diff::evaluate_fail_rules(
+            &fail_rules,
+            &current_snap,
+            diff_report.as_ref(),
+        );
+        let rendered = match cli.format {
+            Format::Html => report::render_html(&report, cli.top_n, diff_report.as_ref()),
+            Format::Json => report::render_json(&report, cli.top_n, diff_report.as_ref()),
+            Format::Text => report::render_text(&report, diff_report.as_ref()),
+            Format::Markdown => report::render_md(&report, cli.top_n, diff_report.as_ref()),
+            Format::Csv => report::render_csv(&report),
+            Format::Sarif => report::render_sarif(&report, cli.top_n),
+        };
+        let code = write_output(&cli, &output_path, &rendered);
+        if code != ExitCode::SUCCESS {
+            return code;
+        }
+        if !triggered.is_empty() {
+            for t in &triggered {
+                eprintln!("fail-on: {t}");
+            }
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
 
+    let mut repos = Vec::new();
+    for p in &pending {
+        let report = crate::collect::scan(&p.path, &opts);
+        repos.push(crate::collect::RepoScan {
+            label: p.label.clone(),
+            source: p.source.clone(),
+            report,
+        });
+        if let Some(dest) = &p.clone_dest {
+            if !cli.keep_clones {
+                crate::github::remove_clone(dest);
+            }
+        }
+    }
+    let multi = crate::collect::MultiReport { repos, failures };
+    let mut triggered: Vec<String> = Vec::new();
+    for repo in &multi.repos {
+        let snap = crate::analysis::diff::snapshot(&repo.report, cli.top_n);
+        for t in crate::analysis::diff::evaluate_fail_rules(&fail_rules, &snap, None) {
+            triggered.push(format!("[{}] {t}", repo.label));
+        }
+    }
     let rendered = match cli.format {
-        Format::Html => report::render_html(&report, cli.top_n, diff_report.as_ref()),
-        Format::Json => report::render_json(&report, cli.top_n, diff_report.as_ref()),
-        Format::Text => report::render_text(&report, diff_report.as_ref()),
-        Format::Markdown => report::render_md(&report, cli.top_n, diff_report.as_ref()),
-        Format::Csv => report::render_csv(&report),
-        Format::Sarif => report::render_sarif(&report, cli.top_n),
+        Format::Html => report::render_html_multi(&multi, cli.top_n),
+        Format::Json => report::render_json_multi(&multi, cli.top_n),
+        Format::Text => report::render_text_multi(&multi),
+        Format::Markdown => report::render_md_multi(&multi, cli.top_n),
+        Format::Csv => report::render_csv_multi(&multi),
+        Format::Sarif => report::render_sarif_multi(&multi, cli.top_n),
     };
+    let code = write_output(&cli, &output_path, &rendered);
+    if code != ExitCode::SUCCESS {
+        return code;
+    }
+    if !triggered.is_empty() {
+        for t in &triggered {
+            eprintln!("fail-on: {t}");
+        }
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
 
-    match &output_path {
+fn write_output(cli: &Cli, output_path: &Option<PathBuf>, rendered: &str) -> ExitCode {
+    match output_path {
         Some(p) => {
             if let Some(parent) = p.parent() {
                 if !parent.as_os_str().is_empty() {
@@ -331,7 +585,7 @@ pub fn run() -> ExitCode {
                     }
                 }
             }
-            if let Err(e) = std::fs::write(p, &rendered) {
+            if let Err(e) = std::fs::write(p, rendered) {
                 eprintln!("error: cannot write {}: {e}", p.display());
                 return ExitCode::FAILURE;
             }
@@ -344,16 +598,45 @@ pub fn run() -> ExitCode {
                     );
                 }
             }
+            ExitCode::SUCCESS
         }
-        None => print!("{rendered}"),
-    }
-    if !triggered.is_empty() {
-        for t in &triggered {
-            eprintln!("fail-on: {t}");
+        None => {
+            print!("{rendered}");
+            ExitCode::SUCCESS
         }
-        return ExitCode::FAILURE;
     }
-    ExitCode::SUCCESS
+}
+
+fn label_for_path(p: &Path) -> String {
+    let name = |p: &Path| {
+        p.file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(n) = name(p) {
+        return n;
+    }
+    if let Ok(abs) = p.canonicalize() {
+        if let Some(n) = name(&abs) {
+            return n;
+        }
+    }
+    p.display().to_string()
+}
+
+fn dedupe_label(used: &mut Vec<String>, label: &str) -> String {
+    if !used.iter().any(|u| u == label) {
+        used.push(label.to_string());
+        return label.to_string();
+    }
+    for n in 2.. {
+        let cand = format!("{label} ({n})");
+        if !used.iter().any(|u| u == &cand) {
+            used.push(cand.clone());
+            return cand;
+        }
+    }
+    unreachable!()
 }
 
 /// Config provides defaults; explicitly-set CLI flags win. Boolean
