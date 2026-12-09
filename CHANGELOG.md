@@ -2,6 +2,15 @@
 
 Mọi thay đổi đáng chú ý của project được ghi vào đây, theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-09
+
+### Added
+
+- Lịch sử git: đếm commit, contributors, hoạt động 30/90 ngày và churn theo file qua `git log --numstat` (tự động khi quét trong git repo; `--no-git` để tắt, `--git-since <DATE>` giới hạn khoảng thời gian theo định dạng ngày của git).
+- Hotspots: xếp hạng file theo churn × kích thước, kèm số commit, số dòng code hiện tại và thời điểm commit gần nhất.
+- Clone detection theo khối: chuẩn hoá dòng (bỏ blank/comment, gộp khoảng trắng), hash shingle 5 dòng, báo cáo cặp file trùng lặp theo số block chung và containment (ngưỡng tối thiểu 2 block, 10%).
+- Mục Git history/Clone blocks trong report text, khối `git`/`clones` trong JSON, và card Git hotspots/Clone pairs ở tab Hygiene của HTML kèm card Git commits ở Overview.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

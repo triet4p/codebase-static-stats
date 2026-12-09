@@ -25,6 +25,8 @@ cargo build --release
 - **Functions (0.2.0)**: đếm hàm, độ dài hàm (trung bình/trung vị/tối đa, histogram, hàm dài nhất) bằng heuristic theo từ khóa từng ngôn ngữ (kèm arrow-function và khai báo kiểu C).
 - **EOL/indent hygiene (0.2.0)**: file CRLF/LF/lẫn EOL, file indent bằng tab hay space; file không phải UTF-8 được đếm riêng khỏi binary.
 - **Dependencies (0.2.0)**: inventory từ `Cargo.toml`, `package.json`, `go.mod`, `requirements.txt`, `pyproject.toml` — tách theo hệ sinh thái và loại dependency, không ghi phiên bản.
+- **Git history (0.3.0)**: qua `git log --numstat` — commits, contributors, hoạt động 30/90 ngày, churn theo file và hotspots (churn × kích thước); tắt bằng `--no-git`, giới hạn bằng `--git-since <DATE>`.
+- **Clone blocks (0.3.0)**: cặp file trùng khối theo shingle 5 dòng đã chuẩn hoá (bỏ blank/comment, gộp khoảng trắng), báo cáo số block chung và containment.
 - **HTML dạng tab (0.2.0)**: Overview / Languages / Structure / Functions & tests / Hygiene / Dependencies / Files trong một file, chuyển theme System/Light/Dark ngay trên trang.
 - Tôn trọng `.gitignore` (và `.git/info/exclude`, global gitignore), bỏ qua file binary (chứa NUL / không phải UTF-8) và file quá lớn. File report tự ghi không bao giờ được tính lại vào chính nó.
 
@@ -45,14 +47,12 @@ codebase-stats [PATH] [OPTIONS]
 
 ## Hướng tiếp theo
 
-Đã làm ở 0.2.0: tỷ lệ test/code, đếm và độ dài hàm, EOL/indent hygiene, dependency inventory.
+Đã làm ở 0.3.0: thống kê git/hotspots, clone detection theo khối (các mục 0.2.0 ở trên cũng đã xong).
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
 | Tính năng | Ý tưởng | Ghi chú |
 |---|---|---|
-| Thống kê git | Số commit, contributors, churn theo file/thư mục qua `git log` | Phong phú nhất nhưng phụ thuộc repo git; nên làm optional |
-| Clone detection theo khối | Hash từng khối N dòng (shingle) thay vì cả file | Phát hiện copy-paste từng đoạn, không chỉ trùng nguyên file |
 | Import/coupling | Đếm import theo module nội bộ, cặp phụ thuộc mạnh nhất | Cần hiểu quy tắc import từng ngôn ngữ |
 | Quét secrets | Mẫu cho API key / private key hard-code | Chỉ là tín hiệu yếu, không thay thế secret scanner chuyên dụng |
 | Độ phức tạp ước lượng | Đếm từ khóa rẽ nhánh theo hàm | Cần parser để chính xác; bản heuristic phải gắn nhãn rõ |
