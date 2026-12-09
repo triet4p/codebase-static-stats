@@ -47,7 +47,7 @@ fn fixture(name: &str) -> PathBuf {
 #[test]
 fn text_report_counts_languages_and_markers() {
     let dir = fixture("text");
-    let out = Command::new(env!("CARGO_BIN_EXE_codebase-stats"))
+    let out = Command::new(env!("CARGO_BIN_EXE_code-stats"))
         .arg(&dir)
         .args(["--format", "text"])
         .output()
@@ -86,7 +86,7 @@ fn text_report_counts_languages_and_markers() {
 #[test]
 fn json_and_html_reports_are_written() {
     let dir = fixture("jsonhtml");
-    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let bin = env!("CARGO_BIN_EXE_code-stats");
 
     let json_path = dir.join("out.json");
     let out = Command::new(bin)
@@ -133,7 +133,7 @@ fn json_and_html_reports_are_written() {
         .unwrap();
     assert!(out3.status.success());
     let html = std::fs::read_to_string(&html_path).unwrap();
-    assert!(html.contains("<title>Codebase stats</title>"));
+    assert!(html.contains("<title>code-stats</title>"));
     assert!(html.contains("By language"));
     assert!(html.contains("Duplicate files"));
     assert!(html.contains("role=\"tablist\""), "html tabs\n{html}");
@@ -189,7 +189,7 @@ fn git_history_is_collected_from_a_real_repo() {
     run_git(&["add", "."]);
     run_git(&["commit", "-q", "-m", "two"]);
 
-    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let bin = env!("CARGO_BIN_EXE_code-stats");
     let json_path = dir.join("out.json");
     let out = Command::new(bin)
         .arg(&dir)
@@ -248,7 +248,7 @@ fn import_cycle_is_reported_in_all_formats() {
     )
     .unwrap();
 
-    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let bin = env!("CARGO_BIN_EXE_code-stats");
     let out = Command::new(bin)
         .arg(&dir)
         .args(["--format", "text"])
@@ -350,7 +350,7 @@ fn daily_history_is_reported_in_all_formats() {
         Some("2024-01-03T10:00:00+00:00"),
     );
 
-    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let bin = env!("CARGO_BIN_EXE_code-stats");
     let json_path = dir.join("out.json");
     let out = Command::new(bin)
         .arg(&dir)
@@ -424,7 +424,7 @@ fn package_coupling_and_dep_crosscheck_are_reported() {
     )
     .unwrap();
 
-    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let bin = env!("CARGO_BIN_EXE_code-stats");
     let out = Command::new(bin)
         .arg(&dir)
         .args(["--format", "text"])
@@ -502,7 +502,7 @@ fn diff_and_fail_on_and_markdown_are_reported() {
     let dir = fixture("diff");
     let baseline = PathBuf::from(".tmp-test-diff-baseline.json");
     let _ = std::fs::remove_file(&baseline);
-    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let bin = env!("CARGO_BIN_EXE_code-stats");
     let out = Command::new(bin)
         .arg(&dir)
         .args(["--format", "json", "--no-open", "-o"])
@@ -590,7 +590,7 @@ fn diff_and_fail_on_and_markdown_are_reported() {
         .unwrap();
     assert!(out.status.success(), "md run failed");
     let md = std::fs::read_to_string(&md_path).unwrap();
-    assert!(md.contains("# Codebase stats"), "md title\n{md}");
+    assert!(md.contains("# code-stats"), "md title\n{md}");
     assert!(md.contains("## Languages"), "md languages\n{md}");
     assert!(md.contains("## Diff vs baseline"), "md diff\n{md}");
 
@@ -620,7 +620,7 @@ fn config_file_excludes_and_sets_defaults() {
     let dir = fixture("config");
     let baseline = PathBuf::from(".tmp-test-config-baseline.json");
     let _ = std::fs::remove_file(&baseline);
-    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let bin = env!("CARGO_BIN_EXE_code-stats");
     let out = Command::new(bin)
         .arg(&dir)
         .args(["--format", "json", "--no-open", "-o"])
@@ -635,7 +635,7 @@ fn config_file_excludes_and_sets_defaults() {
         .collect();
     std::fs::write(dir.join("vendor/big.rs"), big).unwrap();
     std::fs::write(
-        dir.join(".codebase-stats.toml"),
+        dir.join(".code-stats.toml"),
         "exclude = [\"vendor\"]\nexclude_languages = [\"JSON\"]\nformat = \"text\"\n\n[diff]\nbaseline = \"../.tmp-test-config-baseline.json\"\n",
     )
     .unwrap();

@@ -25,10 +25,10 @@ const JS: &str = r##"
     document.querySelectorAll("[data-theme-set]").forEach(function (b) {
       b.setAttribute("aria-pressed", b.getAttribute("data-theme-set") === value ? "true" : "false");
     });
-    try { localStorage.setItem("codebase-stats-theme", value); } catch (e) {}
+    try { localStorage.setItem("code-stats-theme", value); } catch (e) {}
   }
   var saved = "system";
-  try { saved = localStorage.getItem("codebase-stats-theme") || "system"; } catch (e) {}
+  try { saved = localStorage.getItem("code-stats-theme") || "system"; } catch (e) {}
   applyTheme(saved);
   document.querySelectorAll("[data-theme-set]").forEach(function (b) {
     b.addEventListener("click", function () { applyTheme(b.getAttribute("data-theme-set")); });
@@ -130,14 +130,14 @@ pub fn render(
     let mut h = String::with_capacity(48 * 1024);
     h.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
     h.push_str("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
-    h.push_str("<title>Codebase stats</title><style>");
+    h.push_str("<title>code-stats</title><style>");
     h.push_str(theme::CSS);
     h.push_str("</style></head><body><div class=\"dws-shell\">");
     h.push_str("<a class=\"skip-link\" href=\"#main\">Skip to report</a>");
 
     // Top bar: brand + scanned root, theme segmented control.
     h.push_str("<header class=\"dws-topbar\">");
-    h.push_str("<span class=\"dws-brand\"><span class=\"mark\" aria-hidden=\"true\">cs</span><span>codebase-stats</span>");
+    h.push_str("<span class=\"dws-brand\"><span class=\"mark\" aria-hidden=\"true\">cs</span><span>code-stats</span>");
     h.push_str(&format!(
         "<span class=\"crumb\" title=\"{}\">/ {}</span></span>",
         esc(&report.root.display().to_string()),
@@ -181,7 +181,7 @@ pub fn render(
         h.push_str("</section>");
     }
     h.push_str(&format!(
-        "<footer>codebase-stats {} · generated {} · {} binary skipped, {} oversized skipped, {} invalid UTF-8 skipped · counts are static heuristics (comment syntax per language, function spans, test-file conventions) · <code>.gitignore</code> respected unless <code>--no-gitignore</code></footer>",
+        "<footer>code-stats {} · generated {} · {} binary skipped, {} oversized skipped, {} invalid UTF-8 skipped · counts are static heuristics (comment syntax per language, function spans, test-file conventions) · <code>.gitignore</code> respected unless <code>--no-gitignore</code></footer>",
         env!("CARGO_PKG_VERSION"),
         fmt_time(std::time::SystemTime::now()),
         num(report.skipped_binary as u64),

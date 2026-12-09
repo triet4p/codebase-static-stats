@@ -88,13 +88,13 @@ pub fn render(multi: &MultiReport, top_n: usize) -> String {
     let mut h = String::with_capacity(64 * 1024);
     h.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
     h.push_str("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
-    h.push_str("<title>Codebase stats — multiple repositories</title><style>");
+    h.push_str("<title>code-stats — multiple repositories</title><style>");
     h.push_str(theme::CSS);
     h.push_str("</style></head><body><div class=\"dws-shell\">");
     h.push_str("<a class=\"skip-link\" href=\"#main\">Skip to report</a>");
 
     h.push_str("<header class=\"dws-topbar\">");
-    h.push_str("<span class=\"dws-brand\"><span class=\"mark\" aria-hidden=\"true\">cs</span><span>codebase-stats</span>");
+    h.push_str("<span class=\"dws-brand\"><span class=\"mark\" aria-hidden=\"true\">cs</span><span>code-stats</span>");
     h.push_str(&format!(
         "<span class=\"crumb\">/ {} repositories</span></span>",
         num(multi.repos.len() as u64)
@@ -141,7 +141,7 @@ pub fn render(multi: &MultiReport, top_n: usize) -> String {
     }
     let merged = merged_report(multi);
     h.push_str(&format!(
-        "<footer>codebase-stats {} · {} repositories, {} failed · generated {} · {} binary skipped, {} oversized skipped, {} invalid UTF-8 skipped · per-repo signals are computed within each repo; combined views merge totals only</footer>",
+        "<footer>code-stats {} · {} repositories, {} failed · generated {} · {} binary skipped, {} oversized skipped, {} invalid UTF-8 skipped · per-repo signals are computed within each repo; combined views merge totals only</footer>",
         env!("CARGO_PKG_VERSION"),
         num(multi.repos.len() as u64),
         num(multi.failures.len() as u64),

@@ -60,3 +60,19 @@ fn explicit_missing_config_is_an_error() {
     let err = load(Some(Path::new("no-such-config-0.6.0.toml")), Path::new("."));
     assert!(err.is_err());
 }
+
+#[test]
+fn discovers_new_config_name_and_legacy_fallback() {
+    let dir = Path::new(".tmp-test-config-names");
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
+    // Legacy name is honored when the new one is absent.
+    std::fs::write(dir.join(".codebase-stats.toml"), "top = 7\n").unwrap();
+    let cfg = load(None, dir).unwrap();
+    assert_eq!(cfg.top, Some(7));
+    // New name wins when both exist.
+    std::fs::write(dir.join(".code-stats.toml"), "top = 9\n").unwrap();
+    let cfg = load(None, dir).unwrap();
+    assert_eq!(cfg.top, Some(9));
+    let _ = std::fs::remove_dir_all(dir);
+}

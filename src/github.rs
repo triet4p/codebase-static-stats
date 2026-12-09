@@ -377,5 +377,5 @@ pub fn default_clone_dir() -> PathBuf {
     std::env::current_dir()
         .unwrap_or_else(|_| PathBuf::from("."))
         .join(".tmp")
-        .join("codebase-stats-clones")
+        .join("code-stats-clones")
 }

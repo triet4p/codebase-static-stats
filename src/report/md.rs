@@ -36,11 +36,11 @@ pub fn render_md(
     let eol = eol_stats(files);
     let mut s = String::new();
     s.push_str(&format!(
-        "# Codebase stats — {}\n\n",
+        "# code-stats — {}\n\n",
         md_cell(&report.root.display().to_string())
     ));
     s.push_str(&format!(
-        "_Generated {} by codebase-stats {} (static analysis; see HTML/JSON reports for full detail)._\n\n",
+        "_Generated {} by code-stats {} (static analysis; see HTML/JSON reports for full detail)._\n\n",
         fmt_time(std::time::SystemTime::now()),
         env!("CARGO_PKG_VERSION")
     ));

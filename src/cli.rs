@@ -43,16 +43,16 @@ pub struct Cli {
 }
 
 const USAGE: &str = "\
-codebase-stats — static codebase statistics
+code-stats — static codebase statistics
 
 USAGE:
-codebase-stats [PATH]... [OPTIONS]
+code-stats [PATH]... [OPTIONS]
 
 ARGS:
     PATH...                  Directories to scan, repeatable (default: current directory)
 
 OPTIONS:
-    -o, --output <FILE>      Report file (default: codebase-stats.html / .json / .md / .csv / .sarif)
+    -o, --output <FILE>      Report file (default: code-stats.html / .json / .md / .csv / .sarif)
         --format <FMT>       html (default), json, text (stdout), md, csv, or sarif
         --no-open            Do not open the HTML report in a browser
         --hidden             Include hidden files/directories
@@ -61,7 +61,7 @@ OPTIONS:
         --git-since <DATE>   Only count git history since DATE (git date format)
         --max-file-size <S>  Skip files larger than S (e.g. 5MB, 500KB, 1048576)
         --top <N>            Rows in top lists (default: 20)
-        --config <FILE>      Config file (default: <PATH>/.codebase-stats.toml if present)
+        --config <FILE>      Config file (default: <PATH>/.code-stats.toml if present)
         --diff <BASELINE>    Compare against a previous JSON report and show deltas
         --fail-on <RULE>     Exit 1 when a rule triggers, e.g. cycles>0, markers>100,
                              markers_increased (repeatable; see README)
@@ -73,7 +73,7 @@ OPTIONS:
         --skip-archived      With --github-user: skip archived repos
         --github-limit <N>   With --github-user: clone at most N repos
         --list-repos         With --github-user: list repos and exit (no scan)
-        --clone-dir <DIR>    Scratch dir for clones (default: .tmp/codebase-stats-clones)
+        --clone-dir <DIR>    Scratch dir for clones (default: .tmp/code-stats-clones)
         --keep-clones        Keep cloned repos after scanning
 ";
 
@@ -150,7 +150,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
         match flag {
             "-h" | "--help" => return Ok(None),
             "-V" | "--version" => {
-                println!("codebase-stats {VERSION}");
+                println!("code-stats {VERSION}");
                 return Ok(None);
             }
             "-o" | "--output" => cli.output = Some(PathBuf::from(next(&mut i, &inline_val)?)),
@@ -382,27 +382,27 @@ pub fn run() -> ExitCode {
         Format::Html => Some(
             cli.output
                 .clone()
-                .unwrap_or_else(|| PathBuf::from("codebase-stats.html")),
+                .unwrap_or_else(|| PathBuf::from("code-stats.html")),
         ),
         Format::Json => Some(
             cli.output
                 .clone()
-                .unwrap_or_else(|| PathBuf::from("codebase-stats.json")),
+                .unwrap_or_else(|| PathBuf::from("code-stats.json")),
         ),
         Format::Markdown => Some(
             cli.output
                 .clone()
-                .unwrap_or_else(|| PathBuf::from("codebase-stats.md")),
+                .unwrap_or_else(|| PathBuf::from("code-stats.md")),
         ),
         Format::Csv => Some(
             cli.output
                 .clone()
-                .unwrap_or_else(|| PathBuf::from("codebase-stats.csv")),
+                .unwrap_or_else(|| PathBuf::from("code-stats.csv")),
         ),
         Format::Sarif => Some(
             cli.output
                 .clone()
-                .unwrap_or_else(|| PathBuf::from("codebase-stats.sarif")),
+                .unwrap_or_else(|| PathBuf::from("code-stats.sarif")),
         ),
         Format::Text => cli.output.clone(),
     };

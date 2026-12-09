@@ -150,7 +150,7 @@ pub fn render_sarif(report: &ScanReport, top_n: usize) -> String {
     s.push_str("  \"version\": \"2.1.0\",\n");
     s.push_str("  \"runs\": [{\n");
     s.push_str(&format!(
-        "    \"tool\": {{\"driver\": {{\"name\": \"codebase-stats\", \"version\": \"{}\", \"rules\": [{}]}}}},\n",
+        "    \"tool\": {{\"driver\": {{\"name\": \"code-stats\", \"version\": \"{}\", \"rules\": [{}]}}}},\n",
         jesc(env!("CARGO_PKG_VERSION")),
         rules.join(",")
     ));

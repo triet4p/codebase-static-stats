@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn run(args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_codebase-stats"))
+    Command::new(env!("CARGO_BIN_EXE_code-stats"))
         .args(args)
         .output()
         .unwrap()
@@ -204,7 +204,7 @@ fn multi_local_github_clone_and_failures() {
     );
 
     // --- GitHub-style clone from the bare repo + local repo ---
-    let clone_dest = PathBuf::from(".tmp/codebase-stats-clones/bare");
+    let clone_dest = PathBuf::from(".tmp/code-stats-clones/bare");
     let _ = std::fs::remove_dir_all(&clone_dest);
     let out = run(&["--github", &bare_arg, alpha_s, "--format", "text"]);
     assert!(out.status.success(), "clone run failed");

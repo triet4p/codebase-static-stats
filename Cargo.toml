@@ -1,6 +1,6 @@
 [package]
 name = "codebase-stats"
-version = "0.9.0"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.87"
 description = "Static codebase statistics CLI: per-language LOC, health signals and an HTML report"
@@ -12,7 +12,7 @@ name = "codebase_stats"
 path = "src/lib.rs"
 
 [[bin]]
-name = "codebase-stats"
+name = "code-stats"
 path = "src/main.rs"
 
 [dependencies]

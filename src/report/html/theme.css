@@ -1,4 +1,4 @@
-/* codebase-stats report theme: Databricks-style tokens (light/dark/system).
+/* code-stats report theme: Databricks-style tokens (light/dark/system).
    Semantic roles only; charts add per-series hues on top of these tokens. */
 :root,
 [data-theme="light"] {

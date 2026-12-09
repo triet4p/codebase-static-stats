@@ -21,7 +21,7 @@ fn fixture_formats() -> PathBuf {
 fn csv_sarif_treemap_extended_hygiene_and_parallel_scan() {
     let dir = fixture_formats();
     fn run(args: &[&str]) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_codebase-stats"))
+        Command::new(env!("CARGO_BIN_EXE_code-stats"))
             .args(args)
             .output()
             .unwrap()

@@ -1,8 +1,9 @@
-//! `.codebase-stats.toml` support: a small hand-parsed TOML subset
+//! `.code-stats.toml` support: a small hand-parsed TOML subset
 //! (no TOML dependency added for a handful of keys).
 //!
 //! Discovery: `--config <FILE>` wins; otherwise
-//! `<scan-root>/.codebase-stats.toml` when it exists. CLI flags
+//! `<scan-root>/.code-stats.toml` when it exists, falling back to the
+//! legacy `<scan-root>/.codebase-stats.toml` name. CLI flags
 //! override config values; boolean CLI flags only ever turn options
 //! on, so a config `false` cannot unset a CLI flag.
 
@@ -30,14 +31,18 @@ pub struct Config {
 }
 
 /// Load config: explicit path (must exist), else the scan root's
-/// `.codebase-stats.toml` when present, else defaults.
+/// `.code-stats.toml` when present, else the legacy
+/// `.codebase-stats.toml`, else defaults.
 pub fn load(explicit: Option<&Path>, root: &Path) -> Result<Config, String> {
     let path = match explicit {
         Some(p) => Some(p.to_path_buf()),
         None => {
-            let candidate = root.join(".codebase-stats.toml");
+            let candidate = root.join(".code-stats.toml");
+            let legacy = root.join(".codebase-stats.toml");
             if candidate.is_file() {
                 Some(candidate)
+            } else if legacy.is_file() {
+                Some(legacy)
             } else {
                 None
             }

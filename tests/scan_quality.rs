@@ -105,7 +105,7 @@ fn quality_signals_are_reported_in_all_formats() {
         Some("2024-01-03T10:00:00+00:00"),
     );
 
-    let bin = env!("CARGO_BIN_EXE_codebase-stats");
+    let bin = env!("CARGO_BIN_EXE_code-stats");
     let out = Command::new(bin)
         .arg(&dir)
         .args(["--format", "text"])

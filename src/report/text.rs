@@ -23,7 +23,7 @@ pub fn render_text(
     let eol = eol_stats(files);
 
     let mut s = String::new();
-    s.push_str(&format!("Codebase stats: {}\n", report.root.display()));
+    s.push_str(&format!("code-stats: {}\n", report.root.display()));
     s.push_str(&format!(
         "Files: {}  Code: {}  Comment: {}  Blank: {}  Total: {}  Size: {}\n",
         num(files.len() as u64),

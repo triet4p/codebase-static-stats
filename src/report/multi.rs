@@ -19,7 +19,7 @@ fn repo_totals(multi: &MultiReport) -> (usize, u32, u32, u32, u32, u64) {
 pub fn render_text_multi(multi: &MultiReport) -> String {
     let (files, lines, code, blank, comment, bytes) = repo_totals(multi);
     let mut s = format!(
-        "Codebase stats ({} repositories, {} failed)\n",
+        "code-stats ({} repositories, {} failed)\n",
         multi.repos.len(),
         multi.failures.len()
     );
@@ -126,7 +126,7 @@ fn md_cell(s: &str) -> String {
 pub fn render_md_multi(multi: &MultiReport, top_n: usize) -> String {
     let merged = merged_report(multi);
     let (lines, code, blank, comment, bytes) = totals(&merged.files);
-    let mut s = String::from("# Codebase stats — multiple repositories\n\n");
+    let mut s = String::from("# code-stats — multiple repositories\n\n");
     s.push_str(&format!(
         "_{} repositories scanned, {} failed (static analysis; full detail per repo below)._\n\n",
         multi.repos.len(),
@@ -221,7 +221,7 @@ pub fn render_sarif_multi(multi: &MultiReport, top_n: usize) -> String {
     s.push_str("  \"version\": \"2.1.0\",\n");
     s.push_str("  \"runs\": [{\n");
     s.push_str(&format!(
-        "    \"tool\": {{\"driver\": {{\"name\": \"codebase-stats\", \"version\": \"{}\", \"rules\": [{}]}}}},\n",
+        "    \"tool\": {{\"driver\": {{\"name\": \"code-stats\", \"version\": \"{}\", \"rules\": [{}]}}}},\n",
         jesc(env!("CARGO_PKG_VERSION")),
         rules.join(",")
     ));
