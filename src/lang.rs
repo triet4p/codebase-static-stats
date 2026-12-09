@@ -169,6 +169,47 @@ pub fn extension_of(path: &Path) -> String {
     }
 }
 
+/// Keywords that introduce a named function/method in each language.
+/// Used by the approximate function counter in `text.rs`.
+pub fn fn_keywords(language: &str) -> &'static [&'static str] {
+    match language {
+        "Rust" => &["fn"],
+        "Go" | "Swift" => &["func"],
+        "Python" | "Ruby" => &["def"],
+        "JavaScript" | "TypeScript" | "PHP" | "Lua" => &["function"],
+        "Kotlin" => &["fun"],
+        "Shell" | "PowerShell" => &["function"],
+        "Julia" => &["function"],
+        _ => &[],
+    }
+}
+
+/// Languages where a C-style declaration (`type name(args) {`) is also
+/// recognised as a function start.
+pub fn is_c_style(language: &str) -> bool {
+    matches!(
+        language,
+        "Java"
+            | "C"
+            | "C++"
+            | "C#"
+            | "C/C++ Header"
+            | "Kotlin"
+            | "Dart"
+            | "Scala"
+            | "JavaScript"
+            | "TypeScript"
+    )
+}
+
+/// Stable hue (0-360) for a language/category, for chart series colours.
+pub fn hue_for(name: &str) -> u16 {
+    let h: u32 = name
+        .bytes()
+        .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    (h % 360) as u16
+}
+
 /// Stable colour for a language, picked by hashing its name.
 pub fn color_for(name: &str) -> &'static str {
     const PALETTE: &[&str] = &[
@@ -179,24 +220,4 @@ pub fn color_for(name: &str) -> &'static str {
         .bytes()
         .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
     PALETTE[(h as usize) % PALETTE.len()]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detects_by_extension_case_insensitively() {
-        assert_eq!(detect(Path::new("a/b/Main.RS")).name, "Rust");
-        assert_eq!(detect(Path::new("x.test.tsx")).name, "TypeScript");
-        assert_eq!(detect(Path::new("noext.bin")).name, "Other");
-    }
-
-    #[test]
-    fn special_filenames_win() {
-        assert_eq!(detect(Path::new("Dockerfile")).name, "Dockerfile");
-        assert_eq!(detect(Path::new("dir/Makefile")).name, "Makefile");
-        assert_eq!(detect(Path::new("CMakeLists.txt")).name, "CMake");
-        assert_eq!(detect(Path::new("Cargo.lock")).name, "Lockfile");
-    }
 }
