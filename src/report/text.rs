@@ -1,0 +1,126 @@
+//! Plain-text report for stdout.
+
+use crate::aggregate::{
+    by_language, dependencies_by_ecosystem, duplicates, eol_stats, function_stats,
+    longest_functions, test_ratio, totals,
+};
+use crate::format::{human_bytes, num, pct};
+use crate::scan::ScanReport;
+
+pub fn render_text(report: &ScanReport) -> String {
+    let files = &report.files;
+    let (lines, code, blank, comment, bytes) = totals(files);
+    let langs = by_language(files);
+    let total_markers: u32 = files.iter().map(|f| f.marker_total()).sum();
+    let ratio = test_ratio(files);
+    let fns = function_stats(files);
+    let eol = eol_stats(files);
+
+    let mut s = String::new();
+    s.push_str(&format!("Codebase stats: {}\n", report.root.display()));
+    s.push_str(&format!(
+        "Files: {}  Code: {}  Comment: {}  Blank: {}  Total: {}  Size: {}\n",
+        num(files.len() as u64),
+        num(code as u64),
+        num(comment as u64),
+        num(blank as u64),
+        num(lines as u64),
+        human_bytes(bytes)
+    ));
+    s.push_str(&format!(
+        "Markers (TODO/FIXME/HACK/XXX): {}  Skipped binary: {}  Skipped oversized: {}  Skipped invalid UTF-8: {}\n\n",
+        num(total_markers as u64),
+        report.skipped_binary,
+        report.skipped_large,
+        report.skipped_invalid_utf8
+    ));
+    s.push_str(&format!(
+        "{:<22} {:>7} {:>10} {:>10} {:>10} {:>10} {:>7}\n",
+        "Language", "Files", "Code", "Comment", "Blank", "Lines", "Share"
+    ));
+    s.push_str(&"-".repeat(72));
+    s.push('\n');
+    for l in &langs {
+        s.push_str(&format!(
+            "{:<22} {:>7} {:>10} {:>10} {:>10} {:>10} {:>7}\n",
+            l.name,
+            num(l.files as u64),
+            num(l.code as u64),
+            num(l.comment as u64),
+            num(l.blank as u64),
+            num(l.lines as u64),
+            pct(l.code as u64, code.max(1) as u64)
+        ));
+    }
+
+    s.push_str("Test vs prod\n");
+    s.push_str(&format!(
+        "  Prod: {} files, {} code lines\n  Test: {} files, {} code lines ({:.1}%)\n\n",
+        num(ratio.prod_files as u64),
+        num(ratio.prod_code as u64),
+        num(ratio.test_files as u64),
+        num(ratio.test_code as u64),
+        ratio.test_share_pct()
+    ));
+    s.push_str("Functions\n");
+    s.push_str(&format!(
+        "  Total: {}  Avg: {:.1} lines  Median: {}  Max: {}  Over 50: {}  Over 100: {}\n",
+        num(fns.total as u64),
+        fns.avg_len,
+        num(fns.median_len as u64),
+        num(fns.max_len as u64),
+        num(fns.over_50 as u64),
+        num(fns.over_100 as u64)
+    ));
+    for (file, name, line, len) in longest_functions(files, 10) {
+        s.push_str(&format!(
+            "    {len} lines  {file} ({name} at line {line})\n"
+        ));
+    }
+    s.push_str(&format!(
+        "\nHygiene (EOL/indent)\n  CRLF: {} files  LF: {}  Mixed: {}  Tab-indented: {}  Space-indented: {}\n\n",
+        num(eol.crlf_files as u64),
+        num(eol.lf_files as u64),
+        num(eol.mixed_files as u64),
+        num(eol.tab_files as u64),
+        num(eol.space_files as u64)
+    ));
+    if !report.dependencies.is_empty() {
+        s.push_str(&format!(
+            "Dependencies ({})\n",
+            num(report.dependencies.len() as u64)
+        ));
+        for (eco, deps) in dependencies_by_ecosystem(&report.dependencies) {
+            let list: Vec<String> = deps
+                .iter()
+                .map(|d| format!("{} ({})", d.name, d.kind))
+                .collect();
+            s.push_str(&format!("  {eco}: {}\n", list.join(", ")));
+        }
+        s.push('\n');
+    }
+
+    let mut largest: Vec<_> = files.iter().collect();
+    largest.sort_by_key(|f| std::cmp::Reverse(f.bytes));
+    s.push_str("\nLargest files:");
+    s.push('\n');
+    for f in largest.iter().take(10) {
+        s.push_str(&format!("  {:>10}  {}\n", human_bytes(f.bytes), f.rel_path));
+    }
+
+    let dups = duplicates(files);
+    if !dups.is_empty() {
+        s.push_str("\nDuplicate groups:");
+        s.push('\n');
+        for (size, group, wasted) in dups.iter().take(10) {
+            s.push_str(&format!(
+                "  {} copies x {} (wasted {}): {}\n",
+                group.len(),
+                human_bytes(*size),
+                human_bytes(*wasted),
+                group.join(", ")
+            ));
+        }
+    }
+    s
+}

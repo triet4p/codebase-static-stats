@@ -1,0 +1,122 @@
+//! JSON report (hand-escaped, no serde dependency).
+
+use crate::aggregate::{
+    by_language, eol_stats, function_stats, longest_functions, test_ratio, totals,
+};
+use crate::format::json_escape as jesc;
+use crate::scan::{ScanReport, MARKERS};
+
+pub fn render_json(report: &ScanReport, top_n: usize) -> String {
+    let files = &report.files;
+    let (lines, code, blank, comment, bytes) = totals(files);
+    let langs = by_language(files);
+    let ratio = test_ratio(files);
+    let fns = function_stats(files);
+    let eol = eol_stats(files);
+    let marker_totals: Vec<u32> = MARKERS
+        .iter()
+        .enumerate()
+        .map(|(i, _)| files.iter().map(|f| f.markers[i]).sum())
+        .collect();
+
+    let mut s = String::from("{\n");
+    s.push_str(&format!(
+        "  \"root\": \"{}\",\n",
+        jesc(&report.root.display().to_string())
+    ));
+    s.push_str("  \"totals\": {");
+    s.push_str(&format!(
+        "\"files\": {}, \"lines\": {}, \"code\": {}, \"blank\": {}, \"comment\": {}, \"bytes\": {}, \"markers\": {{",
+        files.len(), lines, code, blank, comment, bytes
+    ));
+    for (i, m) in MARKERS.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            " \"{}\": {}",
+            m.to_ascii_lowercase(),
+            marker_totals[i]
+        ));
+    }
+    s.push_str("}},\n");
+
+    s.push_str("  \"languages\": [\n");
+    for (i, l) in langs.iter().enumerate() {
+        if i > 0 {
+            s.push_str(",\n");
+        }
+        s.push_str(&format!(
+            "    {{\"name\": \"{}\", \"files\": {}, \"lines\": {}, \"code\": {}, \"blank\": {}, \"comment\": {}, \"bytes\": {}, \"markers\": {}, \"test_files\": {}, \"test_code\": {}}}",
+            jesc(&l.name), l.files, l.lines, l.code, l.blank, l.comment, l.bytes, l.markers, l.test_files, l.test_code
+        ));
+    }
+    s.push_str("\n  ],\n");
+
+    let mut largest: Vec<_> = files.iter().collect();
+    largest.sort_by_key(|f| std::cmp::Reverse(f.bytes));
+    s.push_str("  \"largest_files\": [\n");
+    for (i, f) in largest.iter().take(top_n).enumerate() {
+        if i > 0 {
+            s.push_str(",\n");
+        }
+        s.push_str(&format!(
+            "    {{\"path\": \"{}\", \"language\": \"{}\", \"bytes\": {}, \"lines\": {}, \"code\": {}}}",
+            jesc(&f.rel_path), jesc(&f.lang), f.bytes, f.lines, f.code
+        ));
+    }
+    s.push_str("\n  ],\n");
+
+    s.push_str(&format!(
+        "  \"test_ratio\": {{\"prod_files\": {}, \"test_files\": {}, \"prod_code\": {}, \"test_code\": {}, \"test_share_pct\": {:.1}}},\n",
+        ratio.prod_files, ratio.test_files, ratio.prod_code, ratio.test_code, ratio.test_share_pct()
+    ));
+    s.push_str(&format!(
+        "  \"functions\": {{\"total\": {}, \"avg_len\": {:.1}, \"median_len\": {}, \"max_len\": {}, \"over_50\": {}, \"over_100\": {}, \"longest\": [",
+        fns.total, fns.avg_len, fns.median_len, fns.max_len, fns.over_50, fns.over_100
+    ));
+    for (i, (file, name, line, len)) in longest_functions(files, top_n).iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"path\": \"{}\", \"name\": \"{}\", \"start_line\": {}, \"len_lines\": {}}}",
+            jesc(file),
+            jesc(name),
+            line,
+            len
+        ));
+    }
+    s.push_str(" ]},\n");
+    s.push_str(&format!(
+        "  \"hygiene\": {{\"crlf_files\": {}, \"lf_files\": {}, \"mixed_files\": {}, \"tab_files\": {}, \"space_files\": {}, \"skipped_invalid_utf8\": {}}},\n",
+        eol.crlf_files, eol.lf_files, eol.mixed_files, eol.tab_files, eol.space_files,
+        report.skipped_invalid_utf8
+    ));
+    s.push_str("  \"dependencies\": [");
+    for (i, d) in report.dependencies.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"ecosystem\": \"{}\", \"name\": \"{}\", \"kind\": \"{}\"}}",
+            jesc(&d.ecosystem),
+            jesc(&d.name),
+            jesc(&d.kind)
+        ));
+    }
+    s.push_str("],\n");
+
+    s.push_str(&format!(
+        "  \"skipped_binary\": {},\n  \"skipped_large\": {},\n  \"errors\": [{}]\n}}\n",
+        report.skipped_binary,
+        report.skipped_large,
+        report
+            .errors
+            .iter()
+            .map(|e| format!("\"{}\"", jesc(e)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    s
+}
