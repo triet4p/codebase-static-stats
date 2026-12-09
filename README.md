@@ -27,8 +27,23 @@ cargo build --release
 - **Dependencies (0.2.0)**: inventory từ `Cargo.toml`, `package.json`, `go.mod`, `requirements.txt`, `pyproject.toml` — tách theo hệ sinh thái và loại dependency, không ghi phiên bản.
 - **Git history (0.3.0)**: qua `git log --numstat` — commits, contributors, hoạt động 30/90 ngày, churn theo file và hotspots (churn × kích thước); tắt bằng `--no-git`, giới hạn bằng `--git-since <DATE>`.
 - **Clone blocks (0.3.0)**: cặp file trùng khối theo shingle 5 dòng đã chuẩn hoá (bỏ blank/comment, gộp khoảng trắng), báo cáo số block chung và containment.
+- **Imports & coupling (0.4.0)**: trích xuất cạnh import cho Rust, Python, JavaScript, TypeScript, Go, Java, C#, C, C++ (xem bảng hỗ trợ bên dưới), resolve về file nội bộ; báo cáo fan-in/fan-out từng file, cặp coupled mạnh nhất, external phổ biến và vòng phụ thuộc (cycles).
 - **HTML dạng tab (0.2.0)**: Overview / Languages / Structure / Functions & tests / Hygiene / Dependencies / Files trong một file, chuyển theme System/Light/Dark ngay trên trang.
 - Tôn trọng `.gitignore` (và `.git/info/exclude`, global gitignore), bỏ qua file binary (chứa NUL / không phải UTF-8) và file quá lớn. File report tự ghi không bao giờ được tính lại vào chính nó.
+
+### Ngôn ngữ hỗ trợ trích xuất import (0.4.0)
+
+| Ngôn ngữ | Cú pháp được trích xuất | Resolve về file nội bộ |
+|---|---|---|
+| Rust | `use ...;`, `pub use ...;`, `mod name;`, `extern crate name;` | `crate::`, `self::`, `super::` và khai báo `mod` (thử rút ngắn dần các đoạn cuối của đường dẫn, vì `use` thường chỉ tên item) |
+| Python | `import a.b`, `from a.b import ...`, import tương đối `from . import ...` | module → `a/b.py` hoặc `a/b/__init__.py` |
+| JavaScript / TypeScript | `import ... from`, `export ... from`, `require()`, `import()` động | đường dẫn tương đối `./`, `../` (thử các đuôi file và `index`), alias `@/`; specifier trần (vd `react`) là external |
+| Go | `import "path"` và block `import (...)` | khớp thư mục theo hậu tố đường dẫn import |
+| Java | `import a.b.C;` kể cả `import static ...` | hậu tố `a/b/C.java` |
+| C# | `using A.B;`, `using Alias = A.B;` | khớp tên file `.cs` theo đoạn cuối của namespace |
+| C / C++ | `#include "..."` (chỉ dạng ngoặc kép) | đường dẫn tương đối theo thư mục file chứa `#include`, rồi hậu tố đường dẫn |
+
+Ngôn ngữ khác (Ruby, PHP, Shell, Haskell, ...): **không** trích xuất import — các file đó vẫn được thống kê LOC bình thường nhưng không có cạnh trong đồ thị coupling. `#include <...>` của C/C++ (header hệ thống) cũng không được tính. Import không resolve được file nào trong cây quét được tính là external.
 
 ### CLI
 
@@ -47,13 +62,12 @@ codebase-stats [PATH] [OPTIONS]
 
 ## Hướng tiếp theo
 
-Đã làm ở 0.3.0: thống kê git/hotspots, clone detection theo khối (các mục 0.2.0 ở trên cũng đã xong).
+Đã làm ở 0.4.0: import/coupling graph với bảng ngôn ngữ hỗ trợ ở trên (các mục 0.3.0/0.2.0 cũng đã xong).
 
 Chưa làm — hợp lý để thêm vì đều suy ra tĩnh từ source (không cần chạy code):
 
 | Tính năng | Ý tưởng | Ghi chú |
 |---|---|---|
-| Import/coupling | Đếm import theo module nội bộ, cặp phụ thuộc mạnh nhất | Cần hiểu quy tắc import từng ngôn ngữ |
 | Quét secrets | Mẫu cho API key / private key hard-code | Chỉ là tín hiệu yếu, không thay thế secret scanner chuyên dụng |
 | Độ phức tạp ước lượng | Đếm từ khóa rẽ nhánh theo hàm | Cần parser để chính xác; bản heuristic phải gắn nhãn rõ |
 | `--diff`/baseline cho CI | So hai lần quét, fail khi marker tăng hoặc xuất hiện file quá khổ | Biến report thành gate dùng trong CI |

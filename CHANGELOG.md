@@ -2,6 +2,18 @@
 
 Mọi thay đổi đáng chú ý của project được ghi vào đây, theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-09
+
+### Added
+
+- Import/coupling graph: trích xuất cạnh import cho Rust, Python, JavaScript, TypeScript, Go, Java, C#, C và C++ (chỉ `#include "..."`), resolve về file nội bộ trong cây quét, và tính là external khi không resolve được.
+- Số liệu coupling: cạnh nội bộ/external, external phổ biến nhất, fan-in/fan-out theo file, cặp file coupled mạnh nhất, và vòng phụ thuộc (cycles) phát hiện bằng thành phần liên thông mạnh.
+- Mục Imports & coupling trong report text, khối `imports` trong JSON, card Import coupling ở tab Structure của HTML (cycles hiển thị dạng cảnh báo) và card Import statements ở Overview.
+
+### Changed
+
+- Tổ chức lại `src/` theo năng lực nghiệp vụ trong một crate duy nhất: `collect` (thu thập nguồn), `analysis/` (`lines`, `manifest`, `imports`, `git`, `clones`, `aggregate`), `report/` (xuất kết quả); module test mirror theo `tests/unit/analysis/`.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
