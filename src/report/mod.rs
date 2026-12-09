@@ -4,7 +4,7 @@ pub mod html;
 pub mod json;
 pub mod text;
 
-use crate::scan::ScanReport;
+use crate::collect::ScanReport;
 
 pub fn render_html(report: &ScanReport, top_n: usize) -> String {
     html::render(report, top_n)

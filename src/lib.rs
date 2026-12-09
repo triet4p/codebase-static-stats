@@ -1,16 +1,13 @@
-//! codebase-stats library: scanning, aggregation and reporting.
+//! codebase-stats library.
 //!
-//! The binary in `main.rs` is a thin wrapper over `cli::run`; keeping the
-//! logic in the library lets `tests/unit/` mirror each module directly.
+//! One crate, grouped by capability: `collect` discovers and reads the
+//! tree, `analysis` computes every statistic, `report` renders output,
+//! `cli` is the command-line adapter, `main` is a thin entry point.
+//! Keeping the logic in the library lets `tests/unit/` mirror modules.
 
-pub mod aggregate;
+pub mod analysis;
 pub mod cli;
-pub mod clone;
+pub mod collect;
 pub mod format;
-pub mod git;
-pub mod lang;
-pub mod lang_test;
-pub mod manifest;
+pub mod languages;
 pub mod report;
-pub mod scan;
-pub mod text;

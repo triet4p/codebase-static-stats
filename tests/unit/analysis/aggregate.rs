@@ -1,6 +1,6 @@
-use codebase_stats::aggregate::{eol_stats, function_stats, test_ratio};
-use codebase_stats::scan::FileStat;
-use codebase_stats::text::FnSpan;
+use codebase_stats::analysis::aggregate::{eol_stats, function_stats, test_ratio};
+use codebase_stats::analysis::lines::FnSpan;
+use codebase_stats::collect::FileStat;
 
 fn file(rel: &str, is_test: bool, code: u32) -> FileStat {
     FileStat {
@@ -27,6 +27,7 @@ fn file(rel: &str, is_test: bool, code: u32) -> FileStat {
         space_lines: 0,
         clone_shingles: Vec::new(),
         clone_lines: 0,
+        imports: Vec::new(),
     }
 }
 

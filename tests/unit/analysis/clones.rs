@@ -1,7 +1,7 @@
-use codebase_stats::clone::{clone_pairs, shingles};
-use codebase_stats::lang::detect;
-use codebase_stats::scan::FileStat;
-use codebase_stats::text::normalized_lines;
+use codebase_stats::analysis::clones::{clone_pairs, shingles};
+use codebase_stats::analysis::lines::normalized_lines;
+use codebase_stats::collect::FileStat;
+use codebase_stats::languages::detect;
 use std::path::Path;
 
 fn file(rel: &str, norm: &[&str]) -> FileStat {
@@ -30,6 +30,7 @@ fn file(rel: &str, norm: &[&str]) -> FileStat {
         space_lines: 0,
         clone_shingles: shingles(&owned),
         clone_lines: norm.len() as u32,
+        imports: Vec::new(),
     }
 }
 

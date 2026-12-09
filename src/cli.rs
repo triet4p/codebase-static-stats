@@ -1,7 +1,7 @@
 //! CLI parsing, usage text and cross-platform browser opening.
 
+use crate::collect::ScanOptions;
 use crate::report;
-use crate::scan::ScanOptions;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -214,7 +214,7 @@ pub fn run() -> ExitCode {
         opts.exclude = Some(abs);
     }
 
-    let report = crate::scan::scan(&root, &opts);
+    let report = crate::collect::scan(&root, &opts);
 
     let rendered = match cli.format {
         Format::Html => report::render_html(&report, cli.top_n),

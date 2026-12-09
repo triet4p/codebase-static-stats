@@ -1,4 +1,4 @@
-use codebase_stats::git::parse_git_log;
+use codebase_stats::analysis::git::parse_git_log;
 
 const BASE: u64 = 1_700_000_000;
 const DAY: u64 = 86_400;

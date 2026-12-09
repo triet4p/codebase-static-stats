@@ -1,4 +1,4 @@
-use codebase_stats::manifest::{parse_manifest, Dep};
+use codebase_stats::analysis::manifest::{parse_manifest, Dep};
 use std::path::Path;
 
 fn names(deps: &[Dep]) -> Vec<(&str, &str, &str)> {

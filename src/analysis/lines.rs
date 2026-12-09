@@ -1,8 +1,8 @@
 //! Per-file text analysis: line classification, markers, EOL/indent
 //! hygiene and approximate function spans.
 
-use crate::lang::{fn_keywords, is_c_style, LangDef};
-use crate::scan::{LONG_LINE_LIMIT, MARKERS};
+use crate::collect::{LONG_LINE_LIMIT, MARKERS};
+use crate::languages::{fn_keywords, is_c_style, LangDef};
 
 /// One detected function: name, 1-based start line, and span in lines
 /// (start of this function to just before the next — trailing blank
@@ -119,7 +119,7 @@ fn is_ident(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-fn find_word(haystack: &str, word: &str) -> Option<usize> {
+pub(crate) fn find_word(haystack: &str, word: &str) -> Option<usize> {
     haystack.match_indices(word).find_map(|(i, _)| {
         let before_ok = haystack[..i].chars().last().is_none_or(|c| !is_ident(c));
         let after_ok = haystack[i + word.len()..]

@@ -1,6 +1,6 @@
-use codebase_stats::lang::detect;
-use codebase_stats::scan::LONG_LINE_LIMIT;
-use codebase_stats::text::{analyze_text, TextStats};
+use codebase_stats::analysis::lines::{analyze_text, TextStats};
+use codebase_stats::collect::LONG_LINE_LIMIT;
+use codebase_stats::languages::detect;
 use std::path::Path;
 
 fn count(src: &str, file: &str) -> TextStats {

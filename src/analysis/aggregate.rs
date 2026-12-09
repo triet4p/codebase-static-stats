@@ -1,6 +1,6 @@
 //! Aggregations over scanned files, shared by every report format.
 
-use crate::scan::FileStat;
+use crate::collect::FileStat;
 use std::collections::HashMap;
 
 #[derive(Debug, Default, Clone)]
@@ -273,13 +273,13 @@ pub fn eol_stats(files: &[FileStat]) -> EolStats {
 
 /// Dependencies grouped by ecosystem, largest group first.
 pub fn dependencies_by_ecosystem(
-    deps: &[crate::manifest::Dep],
-) -> Vec<(String, Vec<crate::manifest::Dep>)> {
-    let mut map: HashMap<&str, Vec<crate::manifest::Dep>> = HashMap::new();
+    deps: &[crate::analysis::manifest::Dep],
+) -> Vec<(String, Vec<crate::analysis::manifest::Dep>)> {
+    let mut map: HashMap<&str, Vec<crate::analysis::manifest::Dep>> = HashMap::new();
     for d in deps {
         map.entry(&d.ecosystem).or_default().push(d.clone());
     }
-    let mut v: Vec<(String, Vec<crate::manifest::Dep>)> =
+    let mut v: Vec<(String, Vec<crate::analysis::manifest::Dep>)> =
         map.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
     v.sort_by_key(|(_, deps)| std::cmp::Reverse(deps.len()));
     v
@@ -298,7 +298,11 @@ pub struct Hotspot {
     pub score: u64,
 }
 
-pub fn git_hotspots(files: &[FileStat], git: &crate::git::GitReport, n: usize) -> Vec<Hotspot> {
+pub fn git_hotspots(
+    files: &[FileStat],
+    git: &crate::analysis::git::GitReport,
+    n: usize,
+) -> Vec<Hotspot> {
     let mut v: Vec<Hotspot> = files
         .iter()
         .filter_map(|f| {

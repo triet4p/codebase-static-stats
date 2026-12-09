@@ -2,7 +2,7 @@
 //! FNV-1a, candidate pairs from an inverted index, containment as the
 //! similarity score.
 
-use crate::scan::FileStat;
+use crate::collect::FileStat;
 use std::collections::HashMap;
 
 pub const SHINGLE_LINES: usize = 5;

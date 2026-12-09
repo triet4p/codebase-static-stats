@@ -4,11 +4,12 @@
 //! `sections.rs`, tokens in `theme.css`.
 
 pub mod charts;
+pub mod coupling;
 pub mod sections;
 mod theme;
 
+use crate::collect::ScanReport;
 use crate::format::{fmt_time, html_escape as esc, num};
-use crate::scan::ScanReport;
 
 const JS: &str = r##"
 (function () {

@@ -1,11 +1,12 @@
 //! Filesystem scan: walk a tree (respecting `.gitignore`), classify each
 //! text file and count lines / comments / markers and collect manifests.
 
-use crate::clone::shingles;
-use crate::lang::{detect, extension_of};
-use crate::lang_test::is_test_file;
-use crate::manifest::{parse_manifest, Dep};
-use crate::text::{analyze_text, normalized_lines, FnSpan};
+use crate::analysis::clones::shingles;
+use crate::analysis::imports::extract_imports;
+use crate::analysis::lines::{analyze_text, normalized_lines, FnSpan};
+use crate::analysis::manifest::{parse_manifest, Dep};
+use crate::languages::is_test_file;
+use crate::languages::{detect, extension_of};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -40,6 +41,7 @@ pub struct FileStat {
     pub space_lines: u32,
     pub clone_shingles: Vec<u64>,
     pub clone_lines: u32,
+    pub imports: Vec<String>,
 }
 
 impl FileStat {
@@ -62,7 +64,7 @@ pub struct ScanReport {
     pub skipped_large: u32,
     pub skipped_invalid_utf8: u32,
     pub dependencies: Vec<Dep>,
-    pub git: Option<crate::git::GitReport>,
+    pub git: Option<crate::analysis::git::GitReport>,
     pub errors: Vec<String>,
 }
 
@@ -187,6 +189,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
         let norm = normalized_lines(&content, def);
         let clone_lines = norm.len() as u32;
         let clone_shingles = shingles(&norm);
+        let imports = extract_imports(&content, def);
         report.dependencies.extend(parse_manifest(path, &content));
 
         report.files.push(FileStat {
@@ -213,10 +216,11 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
             space_lines: st.space_lines,
             clone_shingles,
             clone_lines,
+            imports,
         });
     }
     if opts.use_git {
-        report.git = crate::git::collect(root, opts.git_since.as_deref());
+        report.git = crate::analysis::git::collect(root, opts.git_since.as_deref());
     }
     report.files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     report.dependencies.sort_by(|a, b| {

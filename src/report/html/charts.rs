@@ -8,7 +8,7 @@ use std::collections::HashMap;
 pub fn series_hues(names: &[String]) -> HashMap<String, u16> {
     let base = names
         .first()
-        .map(|n| crate::lang::hue_for(n) as f64)
+        .map(|n| crate::languages::hue_for(n) as f64)
         .unwrap_or(210.0);
     names
         .iter()
