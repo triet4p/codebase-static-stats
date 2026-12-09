@@ -1,5 +1,6 @@
 use codebase_stats::analysis::aggregate::{
-    eol_stats, function_stats, license_stats, most_complex_functions, test_ratio, top_public_files,
+    bom_files, case_collisions, eol_stats, function_stats, generated_files, license_stats,
+    minified_files, most_complex_functions, test_ratio, top_public_files,
 };
 use codebase_stats::analysis::lines::FnSpan;
 use codebase_stats::collect::FileStat;
@@ -32,6 +33,9 @@ fn file(rel: &str, is_test: bool, code: u32) -> FileStat {
         clone_shingles_type2: Vec::new(),
         asserts: 0,
         has_license: false,
+        is_generated: false,
+        is_minified: false,
+        has_bom: false,
         imports: Vec::new(),
     }
 }
@@ -197,5 +201,29 @@ fn crosscheck_flags_unused_declared_and_missing_imported_deps() {
             "npm/lodash",
             "pip/unknown-pkg",
         ]
+    );
+}
+
+#[test]
+fn lists_generated_minified_bom_and_case_collisions() {
+    let mut gen = file("src/gen.rs", false, 1);
+    gen.is_generated = true;
+    let mut min = file("src/min.js", false, 1);
+    min.is_minified = true;
+    let mut bom = file("src/bom.rs", false, 1);
+    bom.has_bom = true;
+    let upper = file("Src/Mixed.rs", false, 1);
+    let lower = file("src/mixed.rs", false, 1);
+    let plain = file("src/plain.rs", false, 1);
+    let files = vec![gen, min, bom, upper, lower, plain];
+    assert_eq!(generated_files(&files), ["src/gen.rs"]);
+    assert_eq!(minified_files(&files), ["src/min.js"]);
+    assert_eq!(bom_files(&files), ["src/bom.rs"]);
+    assert_eq!(
+        case_collisions(&files),
+        [(
+            "src/mixed.rs".to_string(),
+            vec!["Src/Mixed.rs".to_string(), "src/mixed.rs".to_string()]
+        )]
     );
 }

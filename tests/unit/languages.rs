@@ -79,6 +79,9 @@ fn gap_file(rel: &str, lang: &str, is_test: bool, asserts: u32) -> FileStat {
         clone_shingles_type2: Vec::new(),
         asserts,
         has_license: false,
+        is_generated: false,
+        is_minified: false,
+        has_bom: false,
         imports: Vec::new(),
     }
 }

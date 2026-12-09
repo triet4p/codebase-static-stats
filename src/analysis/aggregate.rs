@@ -333,6 +333,63 @@ pub fn license_stats(files: &[FileStat]) -> LicenseStats {
     }
 }
 
+/// Files detected as generated (header says so in the first lines).
+pub fn generated_files(files: &[FileStat]) -> Vec<String> {
+    let mut v: Vec<String> = files
+        .iter()
+        .filter(|f| f.is_generated)
+        .map(|f| f.rel_path.clone())
+        .collect();
+    v.sort();
+    v
+}
+
+/// Files detected as minified (long lines, high average length).
+pub fn minified_files(files: &[FileStat]) -> Vec<String> {
+    let mut v: Vec<String> = files
+        .iter()
+        .filter(|f| f.is_minified)
+        .map(|f| f.rel_path.clone())
+        .collect();
+    v.sort();
+    v
+}
+
+/// Files starting with a UTF-8 BOM.
+pub fn bom_files(files: &[FileStat]) -> Vec<String> {
+    let mut v: Vec<String> = files
+        .iter()
+        .filter(|f| f.has_bom)
+        .map(|f| f.rel_path.clone())
+        .collect();
+    v.sort();
+    v
+}
+
+/// Groups of paths that differ only by letter case — they collide on
+/// case-insensitive filesystems (Windows/macOS defaults).
+/// Returns (lowercased path, sorted distinct paths) sorted by key.
+pub fn case_collisions(files: &[FileStat]) -> Vec<(String, Vec<String>)> {
+    let mut map: HashMap<String, Vec<String>> = HashMap::new();
+    for f in files {
+        map.entry(f.rel_path.to_ascii_lowercase())
+            .or_default()
+            .push(f.rel_path.clone());
+    }
+    let mut out: Vec<(String, Vec<String>)> = map
+        .into_iter()
+        .filter(|(_, paths)| paths.len() > 1)
+        .map(|(key, mut paths)| {
+            paths.sort();
+            paths.dedup();
+            (key, paths)
+        })
+        .filter(|(_, paths)| paths.len() > 1)
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct EolStats {
     pub crlf_files: u32,

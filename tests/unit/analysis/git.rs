@@ -150,6 +150,9 @@ fn gap_file_stat(rel: &str, top_dir: &str) -> FileStat {
         clone_shingles_type2: Vec::new(),
         asserts: 0,
         has_license: false,
+        is_generated: false,
+        is_minified: false,
+        has_bom: false,
         imports: Vec::new(),
     }
 }

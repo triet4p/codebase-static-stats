@@ -33,6 +33,9 @@ fn file(rel: &str, norm: &[&str]) -> FileStat {
         clone_shingles_type2: Vec::new(),
         asserts: 0,
         has_license: false,
+        is_generated: false,
+        is_minified: false,
+        has_bom: false,
         imports: Vec::new(),
     }
 }

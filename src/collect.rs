@@ -44,6 +44,9 @@ pub struct FileStat {
     pub clone_shingles_type2: Vec<u64>,
     pub asserts: u32,
     pub has_license: bool,
+    pub is_generated: bool,
+    pub is_minified: bool,
+    pub has_bom: bool,
     pub imports: Vec<String>,
 }
 
@@ -68,6 +71,7 @@ pub struct ScanReport {
     pub skipped_invalid_utf8: u32,
     pub dependencies: Vec<Dep>,
     pub own_packages: Vec<String>,
+    pub empty_dirs: Vec<String>,
     pub git: Option<crate::analysis::git::GitReport>,
     pub errors: Vec<String>,
 }
@@ -172,6 +176,122 @@ fn excluded_language(lang: &str, patterns: &[String]) -> bool {
     patterns.iter().any(|p| p.trim().eq_ignore_ascii_case(lang))
 }
 
+#[derive(Debug, Default)]
+struct FileOutcome {
+    stat: Option<FileStat>,
+    deps: Vec<Dep>,
+    own_packages: Option<String>,
+    error: Option<String>,
+    skipped_binary: bool,
+    skipped_large: bool,
+    skipped_invalid: bool,
+}
+
+/// Process one candidate file: everything after the tree walk.
+/// Pure per-file work, safe to run on a thread pool.
+fn process_file(
+    path: &Path,
+    root: &Path,
+    opts: &ScanOptions,
+    exclude_canon: &Option<PathBuf>,
+) -> FileOutcome {
+    let mut out = FileOutcome::default();
+    if let Some(ex) = exclude_canon {
+        if std::fs::canonicalize(path).ok().as_ref() == Some(ex) {
+            return out;
+        }
+    }
+    let rel_early = path.strip_prefix(root).unwrap_or(path);
+    let rel_str_early = rel_early.to_string_lossy().replace('\\', "/");
+    if excluded_path(&rel_str_early, &opts.exclude_paths) {
+        return out;
+    }
+    let def_early = detect(path);
+    if excluded_language(def_early.name, &opts.exclude_languages) {
+        return out;
+    }
+    let meta = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) => {
+            out.error = Some(format!("{}: {e}", path.display()));
+            return out;
+        }
+    };
+    if meta.len() > opts.max_file_size {
+        out.skipped_large = true;
+        return out;
+    }
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            out.error = Some(format!("{}: {e}", path.display()));
+            return out;
+        }
+    };
+    if is_binary(&bytes) {
+        out.skipped_binary = true;
+        return out;
+    }
+    let content = match String::from_utf8(bytes.clone()) {
+        Ok(c) => c,
+        Err(_) => {
+            out.skipped_invalid = true;
+            return out;
+        }
+    };
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    let rel_str = rel.to_string_lossy().replace('\\', "/");
+    let top_dir = rel_str
+        .split('/')
+        .next()
+        .filter(|_| rel_str.contains('/'))
+        .unwrap_or("(root)")
+        .to_string();
+    let def = detect(path);
+    let st = analyze_text(&content, def);
+    let is_test = is_test_file(&rel_str);
+    let norm = normalized_lines(&content, def);
+    let clone_lines = norm.len() as u32;
+    let clone_shingles = shingles(&norm);
+    let clone_shingles_type2 = shingles(&normalized_lines_type2(&content, def));
+    let imports = extract_imports(&content, def);
+    out.deps = parse_manifest(path, &content);
+    out.own_packages = own_package_name(path, &content);
+    out.stat = Some(FileStat {
+        rel_path: rel_str,
+        lang: def.name.to_string(),
+        ext: extension_of(path),
+        bytes: bytes.len() as u64,
+        lines: st.lines,
+        code: st.code,
+        blank: st.blank,
+        comment: st.comment,
+        markers: st.markers,
+        long_lines: st.long_lines,
+        max_line_len: st.max_line_len,
+        no_trailing_newline: !content.is_empty() && !content.ends_with('\n'),
+        modified: meta.modified().ok(),
+        top_dir,
+        hash: hash_bytes(&bytes),
+        is_test,
+        functions: st.functions,
+        crlf_lines: st.crlf_lines,
+        lf_lines: st.lf_lines,
+        tab_lines: st.tab_lines,
+        space_lines: st.space_lines,
+        clone_shingles,
+        clone_lines,
+        clone_shingles_type2,
+        asserts: st.asserts,
+        has_license: st.has_license,
+        is_generated: st.is_generated,
+        is_minified: st.is_minified,
+        has_bom: st.has_bom,
+        imports,
+    });
+    out
+}
+
 pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
     let mut report = ScanReport {
         root: root.to_path_buf(),
@@ -181,6 +301,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
         skipped_invalid_utf8: 0,
         dependencies: Vec::new(),
         own_packages: Vec::new(),
+        empty_dirs: Vec::new(),
         git: None,
         errors: Vec::new(),
     };
@@ -199,6 +320,9 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
         .as_ref()
         .and_then(|p| std::fs::canonicalize(p).ok());
 
+    let mut dirs_seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    let mut nonempty_dirs: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    let mut paths: Vec<PathBuf> = Vec::new();
     for entry in builder.build() {
         let entry = match entry {
             Ok(e) => e,
@@ -207,106 +331,94 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> ScanReport {
                 continue;
             }
         };
+        let path = entry.path().to_path_buf();
+        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            dirs_seen.insert(path);
+            continue;
+        }
         if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
             continue;
         }
-        let path = entry.path();
-        if let Some(ex) = &exclude_canon {
-            if std::fs::canonicalize(path).ok().as_ref() == Some(ex) {
-                continue;
+        let mut anc = path.parent().map(|p| p.to_path_buf());
+        while let Some(a) = anc {
+            let done = a == root;
+            nonempty_dirs.insert(a.clone());
+            if done {
+                break;
             }
+            anc = a.parent().map(|p| p.to_path_buf());
         }
-        let rel_early = path.strip_prefix(root).unwrap_or(path);
-        let rel_str_early = rel_early.to_string_lossy().replace('\\', "/");
-        if excluded_path(&rel_str_early, &opts.exclude_paths) {
-            continue;
-        }
-        let def_early = detect(path);
-        if excluded_language(def_early.name, &opts.exclude_languages) {
-            continue;
-        }
-        let meta = match entry.metadata() {
-            Ok(m) => m,
-            Err(e) => {
-                report.errors.push(format!("{}: {e}", path.display()));
-                continue;
+        paths.push(path);
+    }
+    report.empty_dirs = dirs_seen
+        .difference(&nonempty_dirs)
+        .filter_map(|d| {
+            let rel = d.strip_prefix(root).ok()?;
+            if rel.as_os_str().is_empty() {
+                None
+            } else {
+                Some(rel.to_string_lossy().replace('\\', "/"))
             }
-        };
-        if meta.len() > opts.max_file_size {
-            report.skipped_large += 1;
-            continue;
-        }
-        let bytes = match std::fs::read(path) {
-            Ok(b) => b,
-            Err(e) => {
-                report.errors.push(format!("{}: {e}", path.display()));
-                continue;
-            }
-        };
-        if is_binary(&bytes) {
-            report.skipped_binary += 1;
-            continue;
-        }
-        let content = match String::from_utf8(bytes.clone()) {
-            Ok(c) => c,
-            Err(_) => {
-                report.skipped_invalid_utf8 += 1;
-                continue;
-            }
-        };
+        })
+        .collect();
+    report.empty_dirs.sort();
 
-        let rel = path.strip_prefix(root).unwrap_or(path);
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        let top_dir = rel_str
-            .split('/')
-            .next()
-            .filter(|_| rel_str.contains('/'))
-            .unwrap_or("(root)")
-            .to_string();
-        let def = detect(path);
-        let st = analyze_text(&content, def);
-        let is_test = is_test_file(&rel_str);
-        let norm = normalized_lines(&content, def);
-        let clone_lines = norm.len() as u32;
-        let clone_shingles = shingles(&norm);
-        let clone_shingles_type2 = shingles(&normalized_lines_type2(&content, def));
-        let imports = extract_imports(&content, def);
-        report.dependencies.extend(parse_manifest(path, &content));
-        if let Some(name) = own_package_name(path, &content) {
+    // Per-file analysis in parallel chunks (std threads only); results
+    // are merged in chunk order and files are sorted by path below, so
+    // reports stay deterministic.
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(8);
+    let outcomes: Vec<FileOutcome> = if threads <= 1 || paths.len() < 32 {
+        paths
+            .iter()
+            .map(|p| process_file(p, root, opts, &exclude_canon))
+            .collect()
+    } else {
+        let chunk_size = paths.len().div_ceil(threads);
+        let mut collected: Vec<FileOutcome> = Vec::new();
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for chunk in paths.chunks(chunk_size) {
+                let exclude_chunk = exclude_canon.clone();
+                handles.push(scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|p| process_file(p, root, opts, &exclude_chunk))
+                        .collect::<Vec<FileOutcome>>()
+                }));
+            }
+            for h in handles {
+                if let Ok(mut v) = h.join() {
+                    collected.append(&mut v);
+                }
+            }
+        });
+        collected
+    };
+    for o in outcomes {
+        if o.skipped_binary {
+            report.skipped_binary += 1;
+        }
+        if o.skipped_large {
+            report.skipped_large += 1;
+        }
+        if o.skipped_invalid {
+            report.skipped_invalid_utf8 += 1;
+        }
+        if let Some(e) = o.error {
+            report.errors.push(e);
+        }
+        report.dependencies.extend(o.deps);
+        if let Some(name) = o.own_packages {
             if !report.own_packages.contains(&name) {
                 report.own_packages.push(name);
             }
         }
-
-        report.files.push(FileStat {
-            rel_path: rel_str,
-            lang: def.name.to_string(),
-            ext: extension_of(path),
-            bytes: bytes.len() as u64,
-            lines: st.lines,
-            code: st.code,
-            blank: st.blank,
-            comment: st.comment,
-            markers: st.markers,
-            long_lines: st.long_lines,
-            max_line_len: st.max_line_len,
-            no_trailing_newline: !content.is_empty() && !content.ends_with('\n'),
-            modified: meta.modified().ok(),
-            top_dir,
-            hash: hash_bytes(&bytes),
-            is_test,
-            functions: st.functions,
-            crlf_lines: st.crlf_lines,
-            lf_lines: st.lf_lines,
-            tab_lines: st.tab_lines,
-            space_lines: st.space_lines,
-            clone_shingles,
-            clone_lines,
-            clone_shingles_type2,
-            asserts: st.asserts,
-            has_license: st.has_license,
-            imports,
-        });
+        if let Some(f) = o.stat {
+            report.files.push(f);
+        }
     }
     if opts.use_git {
         let blame_paths: Vec<String> = report
