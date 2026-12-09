@@ -9,9 +9,16 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      # actions/checkout cannot read this repository: it uses the SHA-256
+      # Git object format, so check out with plain git instead.
+      - name: Check out repository
+        env:
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth 1 origin "${EVENT_REF}"
+          git checkout FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
