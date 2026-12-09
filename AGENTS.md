@@ -1,0 +1,85 @@
+# codebase-stats — project rules
+
+CLI Rust thống kê tĩnh codebase: LOC theo ngôn ngữ, tín hiệu cấu trúc/sức khỏe, dependency inventory; xuất report HTML (tự mở browser), text và JSON.
+
+## Directory structure
+
+```text
+Cargo.toml                 # manifest crate (lib + bin cùng tên)
+src/
+  lib.rs                   # khai báo module công khai; không chứa logic
+  main.rs                  # entry point mỏng: gọi cli::run(), map ExitCode
+  cli.rs                   # parse args, usage, mở browser theo OS
+  format.rs                # human_bytes/num/fmt_time, escape HTML/JSON, pct
+  lang.rs                  # LangDef, bảng ngôn ngữ (extension, comment, fn keyword)
+  lang_test.rs             # heuristic nhận diện file test (is_test_file)
+  text.rs                  # đếm dòng của 1 file text: code/blank/comment, marker,
+                           #   long lines, EOL (CRLF/LF), indent (tab/space), function spans
+  scan.rs                  # duyệt cây (ignore crate), FileStat/ScanReport, đọc file
+  manifest.rs              # parse dependency từ Cargo.toml/package.json/go.mod/requirements.txt
+  aggregate.rs             # tổng hợp: by_language/dir/extension, duplicates, buckets,
+                           #   test-ratio, functions, eol hygiene, dependencies
+  report/
+    mod.rs                 # điều phối render theo format
+    text.rs                # report stdout
+    json.rs                # report JSON (tự escape, không serde)
+    html/
+      mod.rs               # vỏ trang: shell/sidebar tabs, assembly các section
+      theme.rs             # CSS inline theo token Databricks-style (light/dark)
+      charts.rs            # SVG chart (donut/bar) với hue theo ngôn ngữ
+      sections.rs          # nội dung từng tab: overview, languages, structure,
+                           #   functions/tests, hygiene, dependencies, files
+tests/
+  unit.rs                  # harness khai báo các module test mirror
+  unit/
+    cli.rs  format.rs  lang.rs  lang_test.rs  text.rs  scan.rs  manifest.rs  aggregate.rs
+  scan_cli.rs              # e2e: chạy binary thật trên fixture tree trong repo
+.github/workflows/ci.yml   # change-validation: fmt + clippy -D warnings + cargo test
+docs/                      # tài liệu thiết kế (đây là nơi các quyết định lớn được ghi)
+```
+
+Quy tắc tổ chức:
+
+- `src/lib.rs` + `src/main.rs` tách bạch: mọi logic nằm trong lib để `tests/unit/` import được; `main.rs` chỉ nối dây.
+- Một concern/file; file mới phải dưới soft cap ~800 dòng (hiện tất cả ≤ ~450). Thêm tính năng mới → cân nhắc file/module mới thay vì phình file cũ.
+- Không thêm dependency khi std/third-party hiện có làm được (hiện chỉ có crate `ignore`); thêm dependency phải nêu lý do trong commit body.
+- Tên file/identifier không chứa phase/sprint ID; lịch sử nằm ở `CHANGELOG.md`.
+
+## Testing (theo tester skill + testing discipline)
+
+Ba tầng, đặt tại narrowest stage bao được hành vi thật:
+
+| Tầng | Vị trí | Nội dung | Chạy khi |
+|---|---|---|---|
+| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
+| E2E | `tests/scan_cli.rs` | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML output, gitignore, trùng lặp, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
+| UI contract | `node <skill>/scripts/check-ui-contract.mjs <theme>` khi sửa CSS | Kiểm tra token/contract của theme HTML | Khi sửa `report/html/theme.rs` |
+
+Lệnh chuẩn (cũng là CI gate):
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace
+python <tester-skill-dir>/check_repo.py all --root .   # meaningful|mirror|portability|phase-ids|budget|ci
+```
+
+Kỷ luật test:
+
+- Test phải chứng minh hành vi quan sát được và fail được khi có regression hợp lý; cấm test wiring/số lượng/độ dài output thuần túy.
+- Test fail = hành vi đã đổi: quyết định rõ rồi mới sửa test trong cùng phạm vi; không sửa yếu/del âm thầm một regression test còn đúng.
+- Fixture phải nằm trong workspace (`.tmp-test-<tên>/`, đã gitignore), không dùng đường dẫn máy/thư mục tạm ngoài hệ thống; mỗi test một thư mục riêng để chạy song song an toàn.
+- Đổi output của một hàm/report → tìm mọi test của caller khẳng định output cũ và cập nhật cùng lượt.
+
+## Code conventions
+
+- Boring/safe first: không alloc/copy thừa, không tính nếu tránh được; đường nóng (quét file) tránh clone nội dung không cần thiết.
+- Đếm dòng/comment, độ dài hàm, test-file đều là heuristic — ghi rõ trong report/README, không khẳng định chính xác tuyệt đối.
+- Mọi đường dẫn trong code/test/config là tương đối với repo root, argv hoặc env; không hardcode đường dẫn máy.
+- HTML report: một file tự chứa duy nhất, inline CSS/JS tối thiểu cho tab + theme; không asset ngoài, không framework. Màu nền/chữ đi qua token theo `[data-theme]` và `prefers-color-scheme` (light/dark/system); chart dùng hue theo ngôn ngữ nhưng ý nghĩa không bao giờ chỉ dựa vào màu.
+
+## Git & release
+
+- Conventional Commits `<type>(<scope>): <mô tả lowercase, không dấu chấm cuối>`, một thay đổi logic/commit, soft cap ~800 dòng và ~10 files/commit; stage theo tên file/scoped porcelain, không `git add .`.
+- Solo project: commit thẳng `main`. Đẩy `main` lên `origin` trước khi tag.
+- Release: bump `version` trong `Cargo.toml` + mục `CHANGELOG.md` (Keep a Changelog, SemVer) cùng đợt tính năng; tag annotated `vX.Y.Z`, tạo GitHub Release với notes viết tay (không `--generate-notes` thuần), đính kèm binary Windows x86_64 kèm SHA-256 trong notes.
