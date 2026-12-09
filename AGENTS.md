@@ -19,21 +19,23 @@ src/
     manifest.rs            # dependency inventory từ Cargo.toml/package.json/go.mod/requirements.txt/pyproject.toml
     imports.rs             # import graph: trích xuất + resolve nội bộ + fan-in/out + cycles (SCC)
                            #   ngôn ngữ hỗ trợ: Rust, Python, JavaScript, TypeScript, Go, Java, C#, C, C++
-    git.rs                 # chạy `git log --numstat`, parse churn/contributors/recent
+    packages.rs            # package của file (manifest gần nhất/top-level), intra/inter-package coupling,
+                           #   Ca/Ce/instability, package pairs/matrix/cycles
+    git.rs                 # chạy `git log --numstat`, parse churn/contributors/recent + daily activity theo ngày UTC
     clones.rs              # clone detection theo khối: shingle 5 dòng chuẩn hoá + containment
     aggregate.rs           # tổng hợp: by_language/dir/extension, duplicates, buckets, git hotspots,
-                           #   test-ratio, functions, eol hygiene, dependencies
+                           #   test-ratio, functions, eol hygiene, dependencies, unused/missing deps cross-check
   report/                  # xuất kết quả (presentation)
     mod.rs                 # điều phối render theo format
     text.rs                # report stdout
     json.rs                # report JSON (tự escape, không serde)
     html/
       mod.rs               # vỏ trang: shell/sidebar tabs, assembly các section
-      theme.rs             # CSS inline theo token Databricks-style (light/dark)
-      charts.rs            # SVG chart (donut/bar) với hue theo ngôn ngữ
-      coupling.rs          # card Import coupling cho tab Structure
-      sections.rs          # nội dung từng tab: overview, languages, structure,
-                           #   functions/tests, hygiene, dependencies, files
+      charts.rs            # SVG chart (donut/bar/daily flow) với hue theo ngôn ngữ
+      coupling.rs          # card Import coupling cho tab Structure (file + package level)
+      history.rs           # tab History: biểu đồ + bảng hoạt động git theo ngày
+      dependencies.rs      # tab Dependencies: inventory + cross-check declared-vs-imported
+      sections.rs          # các tab còn lại: overview, languages, structure, functions/tests, hygiene, files
 tests/
   unit.rs                  # harness khai báo các module test mirror
   unit/
@@ -58,7 +60,7 @@ Ba tầng, đặt tại narrowest stage bao được hành vi thật:
 
 | Tầng | Vị trí | Nội dung | Chạy khi |
 |---|---|---|---|
-| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest, parse git log, clone shingle/containment, import extraction/resolve/cycles, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
+| Unit | `tests/unit/<module>.rs` mirror `src/<module>.rs` | Rule thuần: đếm dòng/comment, nhận diện ngôn ngữ/test file, hàm-span, EOL, parse manifest, parse git log + daily aggregation, clone shingle/containment, import extraction/resolve/cycles/package coupling, unused/missing deps cross-check, format/escape, parse CLI args | Mọi thay đổi; CI bắt buộc |
 | E2E | `tests/scan_cli.rs` | Binary thật trên fixture tree (tạo dưới `.tmp-test-*/` trong repo, tự dọn): text/JSON/HTML output, gitignore, trùng lặp, file output không tự tính lại chính nó | Khi chạm CLI/scan/report |
 | UI contract | `node <skill>/scripts/check-ui-contract.mjs <theme>` khi sửa CSS | Kiểm tra token/contract của theme HTML | Khi sửa `report/html/theme.rs` |
 
